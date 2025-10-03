@@ -1,4 +1,6 @@
-name: CI/CD
+name: Build and Deploy to ECR
+permissions:
+  id-token: write
 
 on:
   push:
