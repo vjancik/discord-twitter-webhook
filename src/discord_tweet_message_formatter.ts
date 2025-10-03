@@ -1,3 +1,4 @@
+import he from "he";
 import { type DiscordEmbed, type DiscordMessagePayload } from "./discord_types.js";
 import { type TwitterCardBindingValue, type TwitterTweet } from "./twitter_types.js";
 
@@ -11,7 +12,8 @@ export class DiscordTweetMessageFormatter {
   private static buildMessage(tweet: TwitterTweet): DiscordMessagePayload {
     const authorHandle = tweet.author.userName;
     // const formattedCreatedAt = this.formatCreatedAt(tweet.createdAt);
-    const embedDescription = this.truncateDescription(tweet.text);
+    const decodedText = he.decode(tweet.text);
+    const embedDescription = this.truncateDescription(decodedText);
     const timestamp = this.toIsoTimestamp(tweet.createdAt);
 
     const imageUrls = this.extractImageUrls(tweet);

@@ -17,6 +17,7 @@
   "packageManager": "pnpm@10.18.0",
   "devDependencies": {
     "@tsconfig/node24": "^24.0.1",
+    "@types/he": "^1.2.3",
     "@types/node": "^24.6.0",
     "@types/ws": "^8.18.1",
     "tsx": "^4.20.6",
@@ -25,6 +26,7 @@
   "dependencies": {
     "arktype": "^2.1.22",
     "dotenv": "^16.4.5",
+    "he": "^1.2.0",
     "ws": "^8.18.3"
   }
 }
