@@ -1,6 +1,7 @@
 name: Build and Deploy to ECR
 permissions:
   id-token: write
+  contents: read
 
 on:
   push:
