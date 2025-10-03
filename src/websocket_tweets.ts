@@ -1,5 +1,6 @@
 import WebSocket, { type RawData } from "ws";
 import { mkdir, writeFile } from "node:fs/promises";
+import { type ClientRequest, type IncomingMessage } from "node:http";
 import * as path from "node:path";
 
 import { type TwitterApiEvent, type TwitterTweetEvent } from "./twitter_types.js";
@@ -47,36 +48,23 @@ const toUtf8String = (rawData: RawData): string => {
 };
 
 export class TwitterApiClient {
-  private readonly websocket: WebSocket;
+  private websocket: WebSocket | undefined = undefined;
   private readonly subscribers = new Set<TweetSubscriber>();
+  private readonly websocketUrl: string;
+  private readonly apiKey: string;
+  private retryAttempts = 0;
+  private retryTimeout: ReturnType<typeof setTimeout> | undefined = undefined;
+  private isDisconnecting = false;
+  private readonly maxRetries = 8;
+  private readonly baseRetryDelayMs = 2000;
+  private readonly maxRetryDelayMs = 10000;
 
   constructor(options: TwitterApiClientOptions) {
-    const websocketUrl = options.websocketUrl ?? defaultWebsocketUrl;
+    this.websocketUrl = options.websocketUrl ?? defaultWebsocketUrl;
+    this.apiKey = options.apiKey;
 
-    void this.ensureMessageDirectory();
-
-    this.websocket = new WebSocket(websocketUrl, {
-      headers: {
-        "x-api-key": options.apiKey,
-      },
-    });
-
-    this.websocket.on("open", () => {
-      console.log("Connected to " + websocketUrl + ".");
-    });
-
-    this.websocket.on("message", (rawData: RawData, isBinary: boolean) => {
-      this.handleMessage(rawData, isBinary);
-    });
-
-    this.websocket.on("close", (code: number, reason: Buffer) => {
-      const description = reason.toString() || "no reason provided";
-      console.log("WebSocket closed with code " + code + " (" + description + ").");
-    });
-
-    this.websocket.on("error", (error: Error) => {
-      console.error("WebSocket error:", error);
-    });
+    this.ensureMessageDirectory();
+    this.connectWebSocket();
   }
 
   subscribeTweets(handler: TweetSubscriber): () => void {
@@ -87,15 +75,149 @@ export class TwitterApiClient {
   }
 
   disconnect(code?: number) {
+    this.isDisconnecting = true;
+    this.clearRetryTimeout();
+
+    const websocket = this.websocket;
+    if (!websocket) {
+      return;
+    }
+
     if (
-      this.websocket.readyState === WebSocket.OPEN ||
-      this.websocket.readyState === WebSocket.CONNECTING
+      websocket.readyState === WebSocket.OPEN ||
+      websocket.readyState === WebSocket.CONNECTING
     ) {
-      this.websocket.close(code);
+      websocket.close(code);
     }
   }
 
-  private handleMessage(rawData: RawData, isBinary: boolean): void {
+  private connectWebSocket() {
+    if (this.isDisconnecting) {
+      return;
+    }
+
+    this.clearRetryTimeout();
+
+    const websocket = new WebSocket(this.websocketUrl, {
+      headers: {
+        "x-api-key": this.apiKey,
+      },
+    });
+
+    this.websocket = websocket;
+
+    websocket.on("open", () => {
+      this.retryAttempts = 0;
+      console.log("Connected to " + this.websocketUrl + ".");
+    });
+
+    websocket.on("message", (rawData: RawData, isBinary: boolean) => {
+      this.handleMessage(rawData, isBinary);
+    });
+
+    websocket.on("close", (code: number, reason: Buffer) => {
+      if (this.websocket === websocket) {
+        this.websocket = undefined;
+      }
+
+      const description = reason.toString() || "no reason provided";
+      console.log("WebSocket closed with code " + code + " (" + description + ").");
+    });
+
+    websocket.on("error", (error: Error) => {
+      console.error("WebSocket error:", error);
+    });
+
+    websocket.on(
+      "unexpected-response",
+      (request: ClientRequest, response: IncomingMessage) => {
+        this.handleUnexpectedResponse(websocket, request, response);
+      },
+    );
+  }
+
+  private handleUnexpectedResponse(
+    websocket: WebSocket,
+    request: ClientRequest,
+    response: IncomingMessage,
+  ) {
+    if (response.statusCode !== 403) {
+      return;
+    }
+
+    const statusMessage = response.statusMessage ?? "Forbidden";
+    console.warn(
+      "WebSocket handshake responded with HTTP " +
+        response.statusCode +
+        " (" +
+        statusMessage +
+        ").",
+    );
+
+    if (this.websocket === websocket) {
+      this.websocket = undefined;
+    }
+
+    request.destroy();
+    response.resume();
+
+    websocket.removeAllListeners();
+    if (websocket.readyState !== WebSocket.CONNECTING) {
+      websocket.terminate();
+    }
+
+    if (this.isDisconnecting) {
+      return;
+    }
+
+    this.scheduleForbiddenRetry();
+  }
+
+  private scheduleForbiddenRetry() {
+    if (this.retryAttempts >= this.maxRetries) {
+      console.error(
+        "WebSocket handshake returned HTTP 403 and exceeded retry limit (" +
+          this.maxRetries +
+          ").",
+      );
+      return;
+    }
+
+    const delay = Math.min(
+      this.baseRetryDelayMs * 2 ** this.retryAttempts,
+      this.maxRetryDelayMs,
+    );
+    const attemptNumber = this.retryAttempts + 1;
+
+    console.warn(
+      "Retrying WebSocket connection in " +
+        delay +
+        "ms after HTTP 403 (attempt " +
+        attemptNumber +
+        " of " +
+        this.maxRetries +
+        ").",
+    );
+
+    this.retryAttempts += 1;
+
+    this.clearRetryTimeout();
+    this.retryTimeout = setTimeout(() => {
+      this.retryTimeout = undefined;
+      this.connectWebSocket();
+    }, delay);
+  }
+
+  private clearRetryTimeout() {
+    if (!this.retryTimeout) {
+      return;
+    }
+
+    clearTimeout(this.retryTimeout);
+    this.retryTimeout = undefined;
+  }
+
+  private handleMessage(rawData: RawData, isBinary: boolean) {
     if (isBinary) {
       const binarySize = getBinarySize(rawData);
       console.log("Received binary message (" + binarySize + " bytes).");
@@ -112,7 +234,7 @@ export class TwitterApiClient {
     this.logEvent(event);
 
     if (this.isTweetEvent(event)) {
-      void this.archiveMessage(JSON.stringify(event, null, 2));
+      this.archiveMessage(JSON.stringify(event, null, 2));
       this.notifyTweetSubscribers(event);
       return;
     }
@@ -121,7 +243,7 @@ export class TwitterApiClient {
       return;
     }
 
-    void this.archiveMessage(JSON.stringify(event, null, 2));
+    this.archiveMessage(JSON.stringify(event, null, 2));
   }
 
   private parseJsonMessage(messageText: string): TwitterApiEvent | undefined {
@@ -148,7 +270,7 @@ export class TwitterApiClient {
     return event.event_type === "tweet" && Array.isArray(event.tweets);
   }
 
-  private logEvent(event: TwitterApiEvent): void {
+  private logEvent(event: TwitterApiEvent) {
     const isoTimestamp = this.toIsoTimestamp(event.timestamp);
     const eventType = event.event_type ?? "unknown";
     console.log(isoTimestamp + ": websocket message - Type: " + eventType);
@@ -206,3 +328,4 @@ export class TwitterApiClient {
     }
   }
 }
+
