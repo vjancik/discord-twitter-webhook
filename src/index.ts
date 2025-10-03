@@ -1,8 +1,10 @@
 import dotenv from 'dotenv';
 import { type } from 'arktype';
 
+import { DiscordTweetMessageFormatter } from './discord_tweet_message_formatter.js';
 import { DiscordWebhookClient } from './discord_webhook_client.js';
 import { TwitterApiClient } from './websocket_tweets.js';
+import { type TwitterTweetEvent } from './twitter_types.js';
 
 dotenv.config();
 
@@ -33,14 +35,26 @@ const twitterApiClient = new TwitterApiClient({ apiKey: twitterApiKey });
 
 console.log('Starting Twitter stream subscription.');
 
-const unsubscribe = twitterApiClient.subscribe((messageText: string) => {
+const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) => {
   void (async () => {
     try {
-      const formattedMessages = formatMessage(messageText);
+      const formattedMessages = DiscordTweetMessageFormatter.formatTweets(event.tweets.reverse());
+      if (formattedMessages.length === 0) {
+        console.log('Received tweet event without tweets to forward.');
+        return;
+      }
+
       for (const message of formattedMessages) {
         await discordWebhookClient.send(message);
       }
-      console.log('Forwarded message to Discord at ' + new Date().toISOString() + '.');
+
+      console.log(
+        'Forwarded ' +
+          formattedMessages.length +
+          ' formatted tweet message(s) to Discord at ' +
+          new Date().toISOString() +
+          '.',
+      );
     } catch (error) {
       console.error('Failed to forward Twitter message.', error);
     }
@@ -56,16 +70,3 @@ const handleShutdown = (signal: NodeJS.Signals): void => {
 
 process.on('SIGINT', handleShutdown);
 process.on('SIGTERM', handleShutdown);
-
-function formatMessage(messageText: string) {
-  const parsedMessage = JSON.parse(messageText);
-  const prefix = '```json\n';
-  const suffix = '\n```';
-  const messageLength = 2000 - prefix.length - suffix.length;
-  const formattedMessage = JSON.stringify(parsedMessage, null, 2);
-  const messageParts = [];
-  for (let i = 0; i < Math.ceil(formattedMessage.length / messageLength); ++i) {
-    messageParts.push(prefix + formattedMessage.slice(i * messageLength, (i + 1) * messageLength) + suffix);
-  }
-  return messageParts;
-}

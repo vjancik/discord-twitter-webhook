@@ -1,3 +1,5 @@
+import { type DiscordMessagePayload } from './discord_types.js';
+
 export class DiscordWebhookClient {
   constructor(private readonly webhookUrl: string) {
     if (webhookUrl.length === 0) {
@@ -53,16 +55,18 @@ export class DiscordWebhookClient {
     return 1000;
   }
 
-  async send(content: string): Promise<void> {
+  async send(payload: DiscordMessagePayload): Promise<void> {
+    if (!payload.content && (!payload.embeds || payload.embeds.length === 0)) {
+      throw new Error('Discord message payload requires content or embeds.');
+    }
+
     while (true) {
       const response = await fetch(this.webhookUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          content,
-        }),
+        body: JSON.stringify(payload),
       });
 
       if (response.ok) {

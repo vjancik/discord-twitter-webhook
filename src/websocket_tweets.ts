@@ -2,15 +2,14 @@ import WebSocket, { type RawData } from "ws";
 import { mkdir, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 
+import { type TwitterApiEvent, type TwitterTweetEvent } from "./twitter_types.js";
+
 export type TwitterApiClientOptions = {
   apiKey: string;
   websocketUrl?: string;
 };
 
-type MessageSubscriber = (message: string) => void;
-type ParsedTwitterMessage = Record<string, unknown> & {
-  event_type?: string;
-};
+type TweetSubscriber = (event: TwitterTweetEvent) => void;
 
 const defaultWebsocketUrl = "wss://ws.twitterapi.io/twitter/tweet/websocket";
 const twitterApiMessageDirectory = path.resolve(process.cwd(), "twitterApiMessages");
@@ -49,12 +48,12 @@ const toUtf8String = (rawData: RawData): string => {
 
 export class TwitterApiClient {
   private readonly websocket: WebSocket;
-  private readonly subscribers = new Set<MessageSubscriber>();
+  private readonly subscribers = new Set<TweetSubscriber>();
 
   constructor(options: TwitterApiClientOptions) {
     const websocketUrl = options.websocketUrl ?? defaultWebsocketUrl;
 
-    this.ensureMessageDirectory();
+    void this.ensureMessageDirectory();
 
     this.websocket = new WebSocket(websocketUrl, {
       headers: {
@@ -80,7 +79,7 @@ export class TwitterApiClient {
     });
   }
 
-  subscribe(handler: MessageSubscriber): () => void {
+  subscribeTweets(handler: TweetSubscriber): () => void {
     this.subscribers.add(handler);
     return () => {
       this.subscribers.delete(handler);
@@ -96,7 +95,7 @@ export class TwitterApiClient {
     }
   }
 
-  private handleMessage(rawData: RawData, isBinary: boolean) {
+  private handleMessage(rawData: RawData, isBinary: boolean): void {
     if (isBinary) {
       const binarySize = getBinarySize(rawData);
       console.log("Received binary message (" + binarySize + " bytes).");
@@ -104,21 +103,28 @@ export class TwitterApiClient {
     }
 
     const messageText = toUtf8String(rawData);
-    const parsedMessage = this.parseJsonMessage(messageText);
+    const event = this.parseJsonMessage(messageText);
 
-    if (!parsedMessage) {
+    if (!event) {
       return;
     }
 
-    if (this.isPingEvent(parsedMessage)) {
-      this.notifySubscribers(messageText);
+    this.logEvent(event);
+
+    if (this.isTweetEvent(event)) {
+      void this.archiveMessage(JSON.stringify(event, null, 2));
+      this.notifyTweetSubscribers(event);
       return;
     }
 
-    this.archiveMessage(JSON.stringify(parsedMessage, null, 2));
+    if (this.isPingEvent(event)) {
+      return;
+    }
+
+    void this.archiveMessage(JSON.stringify(event, null, 2));
   }
 
-  private parseJsonMessage(messageText: string): ParsedTwitterMessage | undefined {
+  private parseJsonMessage(messageText: string): TwitterApiEvent | undefined {
     try {
       const parsed = JSON.parse(messageText);
 
@@ -127,16 +133,49 @@ export class TwitterApiClient {
         return undefined;
       }
 
-      const result = parsed as Record<string, unknown>;
-      return result;
+      return parsed as TwitterApiEvent;
     } catch (error) {
       console.warn("Failed to parse Twitter API message as JSON.", error);
       return undefined;
     }
   }
 
-  private isPingEvent(message: ParsedTwitterMessage): boolean {
-    return message.event_type === "ping";
+  private isPingEvent(event: TwitterApiEvent): boolean {
+    return event.event_type === "ping";
+  }
+
+  private isTweetEvent(event: TwitterApiEvent): event is TwitterTweetEvent {
+    return event.event_type === "tweet" && Array.isArray(event.tweets);
+  }
+
+  private logEvent(event: TwitterApiEvent): void {
+    const isoTimestamp = this.toIsoTimestamp(event.timestamp);
+    const eventType = event.event_type ?? "unknown";
+    console.log(isoTimestamp + ": websocket message - Type: " + eventType);
+  }
+
+  private toIsoTimestamp(timestamp: unknown): string {
+    const convert = (value: number): string => {
+      if (!Number.isFinite(value)) {
+        return new Date().toISOString();
+      }
+
+      const milliseconds = value < 1_000_000_000_000 ? value * 1000 : value;
+      return new Date(milliseconds).toISOString();
+    };
+
+    if (typeof timestamp === "number") {
+      return convert(timestamp);
+    }
+
+    if (typeof timestamp === "string") {
+      const numericValue = Number.parseFloat(timestamp);
+      if (!Number.isNaN(numericValue)) {
+        return convert(numericValue);
+      }
+    }
+
+    return new Date().toISOString();
   }
 
   private async ensureMessageDirectory(): Promise<void> {
@@ -157,10 +196,10 @@ export class TwitterApiClient {
     }
   }
 
-  private notifySubscribers(message: string): void {
+  private notifyTweetSubscribers(event: TwitterTweetEvent): void {
     for (const handler of this.subscribers) {
       try {
-        handler(message);
+        handler(event);
       } catch (error) {
         console.error("Message subscriber threw an error.", error);
       }
