@@ -3,7 +3,7 @@ import { type } from 'arktype';
 
 import { DiscordTweetMessageFormatter } from './discord_tweet_message_formatter.js';
 import { DiscordWebhookClient } from './discord_webhook_client.js';
-import { TwitterApiClient } from './websocket_tweets.js';
+import { TwitterApiClient } from './twitter_rest_api.js';
 import { type TwitterTweetEvent } from './twitter_types.js';
 
 dotenv.config();
@@ -11,11 +11,15 @@ dotenv.config();
 const envSchema = type({
   DISCORD_WEBHOOK_URL: 'string',
   TWITTER_POSTS_API: 'string',
+  TWITTER_SEARCH_QUERY: 'string',
+  POLLING_INTERVAL_SECONDS: 'string',
 });
 
 const parsedEnv = envSchema({
   DISCORD_WEBHOOK_URL: process.env['DISCORD_WEBHOOK_URL'],
   TWITTER_POSTS_API: process.env['TWITTER_POSTS_API'],
+  TWITTER_SEARCH_QUERY: process.env['TWITTER_SEARCH_QUERY'],
+  POLLING_INTERVAL_SECONDS: process.env['POLLING_INTERVAL_SECONDS'],
 });
 
 if (parsedEnv instanceof type.errors) {
@@ -25,40 +29,56 @@ if (parsedEnv instanceof type.errors) {
   throw new Error(parsedEnv.summary);
 }
 
+const pollingIntervalSeconds = Number(parsedEnv.POLLING_INTERVAL_SECONDS);
+if (!Number.isFinite(pollingIntervalSeconds) || pollingIntervalSeconds <= 0) {
+  const message = 'POLLING_INTERVAL_SECONDS must be a positive number.';
+  console.error(message);
+  process.exitCode = 1;
+  throw new Error(message);
+}
+
 const {
   DISCORD_WEBHOOK_URL: webhookUrl,
   TWITTER_POSTS_API: twitterApiKey,
+  TWITTER_SEARCH_QUERY: twitterSearchQuery,
 } = parsedEnv;
 
 const discordWebhookClient = new DiscordWebhookClient(webhookUrl);
-const twitterApiClient = new TwitterApiClient({ apiKey: twitterApiKey });
+const twitterApiClient = new TwitterApiClient({
+  apiKey: twitterApiKey,
+  searchQuery: twitterSearchQuery,
+  pollingIntervalSeconds,
+});
 
-console.log('Starting Twitter stream subscription.');
+console.log('Starting Twitter REST subscription.');
 
 const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) => {
-  void (async () => {
-    try {
-      const formattedMessages = DiscordTweetMessageFormatter.formatTweets(event.tweets.reverse());
-      if (formattedMessages.length === 0) {
-        console.log('Received tweet event without tweets to forward.');
-        return;
-      }
+  const forwardTweets = async () => {
+    const formattedMessages = DiscordTweetMessageFormatter.formatTweets(
+      event.tweets.reverse(),
+    );
 
-      for (const message of formattedMessages) {
-        await discordWebhookClient.send(message);
-      }
-
-      console.log(
-        'Forwarded ' +
-          formattedMessages.length +
-          ' formatted tweet message(s) to Discord at ' +
-          new Date().toISOString() +
-          '.',
-      );
-    } catch (error) {
-      console.error('Failed to forward Twitter message.', error);
+    if (formattedMessages.length === 0) {
+      console.log('Received tweet event without tweets to forward.');
+      return;
     }
-  })();
+
+    for (const message of formattedMessages) {
+      await discordWebhookClient.send(message);
+    }
+
+    console.log(
+      'Forwarded ' +
+        formattedMessages.length +
+        ' formatted tweet message(s) to Discord at ' +
+        new Date().toISOString() +
+        '.',
+    );
+  };
+
+  forwardTweets().catch((error) => {
+    console.error('Failed to forward Twitter message.', error);
+  });
 });
 
 const handleShutdown = (signal: NodeJS.Signals): void => {
