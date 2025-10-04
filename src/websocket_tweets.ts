@@ -131,16 +131,20 @@ export class TwitterApiClient {
     websocket.on(
       "unexpected-response",
       (request: ClientRequest, response: IncomingMessage) => {
-        this.handleUnexpectedResponse(websocket, request, response);
+        this.handleUnexpectedResponse(websocket, request, response).catch(
+          (error: unknown) => {
+            console.error("Failed to process unexpected WebSocket response.", error);
+          },
+        );
       },
     );
   }
 
-  private handleUnexpectedResponse(
+  private async handleUnexpectedResponse(
     websocket: WebSocket,
     request: ClientRequest,
     response: IncomingMessage,
-  ) {
+  ): Promise<void> {
     if (response.statusCode !== 403) {
       return;
     }
@@ -153,13 +157,36 @@ export class TwitterApiClient {
         statusMessage +
         ").",
     );
+    console.warn("HTTP 403 response headers:", response.headers);
+
+    let responseBody: string | undefined;
+    try {
+      responseBody = await this.readResponseBody(response);
+    } catch (error) {
+      console.warn("Failed to read HTTP 403 response body.", error);
+    } finally {
+      request.destroy();
+
+      if (!response.readableEnded) {
+        response.resume();
+      }
+    }
+
+    if (responseBody && responseBody.trim().length > 0) {
+      const trimmedBody = responseBody.trim();
+      try {
+        const parsedBody = JSON.parse(trimmedBody);
+        console.warn("HTTP 403 response body (JSON):", parsedBody);
+      } catch {
+        console.warn("HTTP 403 response body (text):", trimmedBody);
+      }
+    } else {
+      console.warn("HTTP 403 response body: <empty>");
+    }
 
     if (this.websocket === websocket) {
       this.websocket = undefined;
     }
-
-    request.destroy();
-    response.resume();
 
     websocket.removeAllListeners();
     if (websocket.readyState !== WebSocket.CONNECTING) {
@@ -173,7 +200,7 @@ export class TwitterApiClient {
     this.scheduleForbiddenRetry();
   }
 
-  private scheduleForbiddenRetry() {
+  private scheduleForbiddenRetry(): void {
     if (this.retryAttempts >= this.maxRetries) {
       console.error(
         "WebSocket handshake returned HTTP 403 and exceeded retry limit (" +
@@ -206,6 +233,28 @@ export class TwitterApiClient {
       this.retryTimeout = undefined;
       this.connectWebSocket();
     }, delay);
+  }
+
+  private async readResponseBody(
+    response: IncomingMessage,
+  ): Promise<string | undefined> {
+    const chunks: Buffer[] = [];
+
+    for await (const chunk of response) {
+      const bufferChunk = typeof chunk === "string"
+        ? Buffer.from(chunk)
+        : Buffer.isBuffer(chunk)
+          ? chunk
+          : Buffer.from(chunk);
+
+      chunks.push(bufferChunk);
+    }
+
+    if (chunks.length === 0) {
+      return undefined;
+    }
+
+    return Buffer.concat(chunks).toString("utf8");
   }
 
   private clearRetryTimeout() {

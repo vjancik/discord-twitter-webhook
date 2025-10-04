@@ -11,6 +11,8 @@ on:
 env:
   AWS_REGION: us-east-1
   ECR_REPOSITORY: discord-twitter-webhook/node-app
+  ECS_CLUSTER: discord-twitter-webhook-cluster
+  ECS_SERVICE: discord-twitter-webhook-node-app
   IMAGE_TAG: ${{ github.sha }}
 
 jobs:
@@ -44,7 +46,13 @@ jobs:
           # Build the Docker image and push to Amazon ECR
           docker buildx build --platform linux/arm64 --tag $FULL_URI:$IMAGE_TAG --tag $FULL_URI:latest --push .
 
-          # Push the image to Amazon ECR
-          # docker push $FULL_URI:$IMAGE_TAG
-          # docker push $FULL_URI:latest
           echo "IMAGE_URI=$FULL_URI:$IMAGE_TAG" >> $GITHUB_ENV
+      - name: Deploy to ECS
+        env:
+          AWS_REGION: ${{ env.AWS_REGION }}
+          ECS_CLUSTER: ${{ env.ECS_CLUSTER }}
+          ECS_SERVICE: ${{ env.ECS_SERVICE }}
+        run: |
+          # Update the ECS service to use the new image
+          aws ecs update-service --cluster $ECS_CLUSTER --service $ECS_SERVICE --force-new-deployment --region $AWS_REGION
+
