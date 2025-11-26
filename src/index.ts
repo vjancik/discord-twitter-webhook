@@ -52,15 +52,27 @@ const twitterApiClient = new TwitterApiClient({
 
 console.log('Starting Twitter REST subscription.');
 
+// NOTE: Temporary filter to only forward tweets from a specific author due to API bug.
+const TEMP_AUTHOR_FILTER = 'Polymarket';
+
 const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) => {
   const forwardTweets = async () => {
+    const tweets = event.tweets.reverse();
+    const validTweets = tweets.filter((tweet) => tweet && tweet.author.userName === TEMP_AUTHOR_FILTER);
+    const invalidTweets = tweets.filter((tweet) => tweet && tweet.author.userName !== TEMP_AUTHOR_FILTER);
+
     const formattedMessages = DiscordTweetMessageFormatter.formatTweets(
-      event.tweets.reverse(),
+      validTweets,
     );
 
     if (formattedMessages.length === 0) {
       console.log('Received tweet event without tweets to forward.');
       return;
+    }
+
+    if (invalidTweets.length !== 0) {
+      console.log('Filtered out ' + invalidTweets.length + ' tweet(s) that don\'t match the filter.');
+      await discordWebhookClient.send({ content: '*API Bug: Filtered out ' + invalidTweets.length + ' tweets.*' });
     }
 
     for (const message of formattedMessages) {
