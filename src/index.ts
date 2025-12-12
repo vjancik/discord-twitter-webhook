@@ -63,7 +63,7 @@ const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) 
     const tweets = event.tweets.reverse();
     const [ validTweets, invalidTweets ] = splitArray(tweets, (tweet) => {
       return tweet && tweet.author.userName === TEMP_AUTHOR_FILTER
-        && new Date(tweet.createdAt).getTime() > Date.now() - TEMP_TIME_FILTER;
+        // && new Date(tweet.createdAt).getTime() > Date.now() - TEMP_TIME_FILTER;
     });
 
     const formattedMessages = DiscordTweetMessageFormatter.formatTweets(validTweets);
