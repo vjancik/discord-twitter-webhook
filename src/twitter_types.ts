@@ -9,6 +9,7 @@ export type TwitterTweetAuthor = {
   userName: string;
   name?: string;
   profilePicture?: string;
+  id: string;
 };
 
 export type TwitterTweetMedia = {

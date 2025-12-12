@@ -13,3 +13,5 @@ export function splitArray<T>(
   });
   return [matched, unmatched];
 }
+
+export const POLYMARKET_TWITTER_ID = '1261335549215989760';

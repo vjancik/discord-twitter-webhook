@@ -1,6 +1,7 @@
 import he from "he";
 import { type DiscordEmbed, type DiscordMessagePayload } from "./discord_types.js";
 import { type TwitterCardBindingValue, type TwitterTweet } from "./twitter_types.js";
+import { POLYMARKET_TWITTER_ID } from "./util.js";
 
 const MAX_EMBED_DESCRIPTION_LENGTH = 4096;
 
@@ -10,7 +11,7 @@ export class DiscordTweetMessageFormatter {
   }
 
   private static buildMessage(tweet: TwitterTweet): DiscordMessagePayload {
-    const authorHandle = tweet.author.userName;
+    const authorHandle = '@' + (tweet.author.userName || tweet.author.id === POLYMARKET_TWITTER_ID ? "Polymarket" : "N/A");
     // const formattedCreatedAt = this.formatCreatedAt(tweet.createdAt);
     const decodedText = he.decode(tweet.text);
     const embedDescription = this.truncateDescription(decodedText);
@@ -22,7 +23,7 @@ export class DiscordTweetMessageFormatter {
     const primaryEmbed: DiscordEmbed = {
       description: embedDescription,
       author: {
-        name: "@" + authorHandle,
+        name: authorHandle,
       },
       // fields: [
       //   {

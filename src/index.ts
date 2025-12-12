@@ -4,7 +4,7 @@ import { type } from 'arktype';
 import { DiscordTweetMessageFormatter } from './discord_tweet_message_formatter.js';
 import { DiscordWebhookClient } from './discord_webhook_client.js';
 import { TwitterApiClient } from './twitter_rest_api.js';
-import { splitArray } from './util.js';
+import { POLYMARKET_TWITTER_ID, splitArray } from './util.js';
 import { type TwitterTweetEvent } from './twitter_types.js';
 
 dotenv.config();
@@ -54,16 +54,18 @@ const twitterApiClient = new TwitterApiClient({
 console.log('Starting Twitter REST subscription.');
 
 // NOTE: Temporary filter to only forward tweets from a specific author due to API bug.
-const TEMP_AUTHOR_FILTER = 'Polymarket';
+// const TEMP_AUTHOR_FILTER = 'Polymarket';
+// const TEMP_AUTHOR_ID_FILTER = '1261335549215989760';
 // TODO: env variable
-// const TEMP_TIME_FILTER =  30 * 60 * 1000 // 30 minutes
+const TEMP_TIME_FILTER =  30 * 60 * 1000 // 30 minutes
 
 const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) => {
   const forwardTweets = async () => {
     const tweets = event.tweets.reverse();
     const [ validTweets, invalidTweets ] = splitArray(tweets, (tweet) => {
-      return tweet && tweet.author.userName === TEMP_AUTHOR_FILTER
-        // && new Date(tweet.createdAt).getTime() > Date.now() - TEMP_TIME_FILTER;
+      console.log(tweet);
+      return tweet && tweet.author.id === POLYMARKET_TWITTER_ID
+        && new Date(tweet.createdAt).getTime() > Date.now() - TEMP_TIME_FILTER;
     });
 
     const formattedMessages = DiscordTweetMessageFormatter.formatTweets(validTweets);
