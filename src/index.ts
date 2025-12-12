@@ -56,7 +56,7 @@ console.log('Starting Twitter REST subscription.');
 // NOTE: Temporary filter to only forward tweets from a specific author due to API bug.
 const TEMP_AUTHOR_FILTER = 'Polymarket';
 // TODO: env variable
-const TEMP_TIME_FILTER =  30 * 60 * 1000 // 30 minutes
+// const TEMP_TIME_FILTER =  30 * 60 * 1000 // 30 minutes
 
 const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) => {
   const forwardTweets = async () => {
