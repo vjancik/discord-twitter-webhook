@@ -63,7 +63,7 @@ const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) 
   const forwardTweets = async () => {
     const tweets = event.tweets.reverse();
     const [ validTweets, invalidTweets ] = splitArray(tweets, (tweet) => {
-      console.log(tweet);
+      // console.log(tweet);
       return tweet && tweet.author.id === POLYMARKET_TWITTER_ID
         && new Date(tweet.createdAt).getTime() > Date.now() - TEMP_TIME_FILTER;
     });
