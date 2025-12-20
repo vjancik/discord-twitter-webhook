@@ -11,6 +11,7 @@ dotenv.config();
 
 const envSchema = type({
   DISCORD_WEBHOOK_URL: 'string',
+  DISCORD_DEBUG_WEBHOOK_URL: 'string',
   TWITTER_POSTS_API: 'string',
   TWITTER_SEARCH_QUERY: 'string',
   POLLING_INTERVAL_SECONDS: 'string',
@@ -18,6 +19,7 @@ const envSchema = type({
 
 const parsedEnv = envSchema({
   DISCORD_WEBHOOK_URL: process.env['DISCORD_WEBHOOK_URL'],
+  DISCORD_DEBUG_WEBHOOK_URL: process.env['DISCORD_DEBUG_WEBHOOK_URL'],
   TWITTER_POSTS_API: process.env['TWITTER_POSTS_API'],
   TWITTER_SEARCH_QUERY: process.env['TWITTER_SEARCH_QUERY'],
   POLLING_INTERVAL_SECONDS: process.env['POLLING_INTERVAL_SECONDS'],
@@ -40,11 +42,13 @@ if (!Number.isFinite(pollingIntervalSeconds) || pollingIntervalSeconds <= 0) {
 
 const {
   DISCORD_WEBHOOK_URL: webhookUrl,
+  DISCORD_DEBUG_WEBHOOK_URL: debugWebhookUrl,
   TWITTER_POSTS_API: twitterApiKey,
   TWITTER_SEARCH_QUERY: twitterSearchQuery,
 } = parsedEnv;
 
 const discordWebhookClient = new DiscordWebhookClient(webhookUrl);
+const discordDebugWebhookClient = new DiscordWebhookClient(debugWebhookUrl);
 const twitterApiClient = new TwitterApiClient({
   apiKey: twitterApiKey,
   searchQuery: twitterSearchQuery,
@@ -77,7 +81,7 @@ const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) 
 
     if (invalidTweets.length !== 0) {
       console.log('Filtered out ' + invalidTweets.length + ' tweet(s) that don\'t match the filter.');
-      await discordWebhookClient.send({ content: '*API Bug: Filtered out ' + invalidTweets.length + ' tweets.*' });
+      await discordDebugWebhookClient.send({ content: '*API Bug: Filtered out ' + invalidTweets.length + ' tweets.*' });
     }
 
     for (const message of formattedMessages) {
