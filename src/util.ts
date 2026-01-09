@@ -15,3 +15,8 @@ export function splitArray<T>(
 }
 
 export const POLYMARKET_TWITTER_ID = '1261335549215989760';
+export const KALSHI_TWITTER_ID = '1071484733543079936';
+export const authorUserNameMap: { [key: string]: string } = {
+  [POLYMARKET_TWITTER_ID]: 'Polymarket',
+  [KALSHI_TWITTER_ID]: 'Kalshi',
+}
