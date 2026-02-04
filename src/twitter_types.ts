@@ -57,4 +57,5 @@ export type TwitterTweetEvent = TwitterApiEvent & {
   tweets: TwitterTweet[];
   apiPageCount: number;
   lastPageTweetCount: number;
+  totalTweetCount: number;
 };

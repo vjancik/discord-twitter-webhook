@@ -28,6 +28,7 @@ export class TwitterApiClient {
   private readonly seenTweetOrder: string[] = [];
   private readonly maxSeenTweetIds = 100;
   private readonly minimumRequestIntervalMs = 10000;
+  private static maxObservedTweetsPerPage = 0;
   private pollTimer: NodeJS.Timeout | undefined;
   private lastRequestTimeMs = 0;
   private isPolling = false;
@@ -84,7 +85,7 @@ export class TwitterApiClient {
           ? 'since_time:' + sinceTime
           : this.searchQuery + ' since_time:' + sinceTime;
 
-      const { tweets, apiPageCount, lastPageTweetCount } = await this.fetchTweets(query);
+      const { tweets, apiPageCount, lastPageTweetCount, totalTweetCount } = await this.fetchTweets(query);
       if (tweets.length === 0) {
         return;
       }
@@ -100,6 +101,7 @@ export class TwitterApiClient {
         tweets: newTweets,
         apiPageCount,
         lastPageTweetCount,
+        totalTweetCount,
       };
 
       this.notifyTweetSubscribers(event);
@@ -131,6 +133,7 @@ export class TwitterApiClient {
     tweets: TwitterTweet[];
     apiPageCount: number;
     lastPageTweetCount: number;
+    totalTweetCount: number;
   }> {
     const collected: TwitterTweet[] = [];
     let cursor: string | undefined;
@@ -172,7 +175,14 @@ export class TwitterApiClient {
       collected.push(...pageTweets);
 
       const hasNextPage =
-        Boolean(body.has_next_page) && typeof body.next_cursor === 'string' && body.next_cursor !== '';
+        Boolean(body.has_next_page) &&
+        typeof body.next_cursor === 'string' &&
+        body.next_cursor !== '' &&
+        pageTweets.length > TwitterApiClient.maxObservedTweetsPerPage;
+
+      if (pageTweets.length > TwitterApiClient.maxObservedTweetsPerPage) {
+        TwitterApiClient.maxObservedTweetsPerPage = pageTweets.length;
+      }
 
       if (hasNextPage && body.next_cursor) {
         cursor = body.next_cursor;
@@ -186,6 +196,7 @@ export class TwitterApiClient {
       tweets: collected,
       apiPageCount,
       lastPageTweetCount,
+      totalTweetCount: collected.length,
     };
   }
 

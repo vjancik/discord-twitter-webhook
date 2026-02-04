@@ -89,7 +89,7 @@ const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) 
     }
 
     if (event.apiPageCount && event.apiPageCount >= 2) {
-      const debugMsg = `*Event with multiple pages: ${event.apiPageCount} pages, last page has ${event.lastPageTweetCount} tweets.*`;
+      const debugMsg = `*Event with multiple pages: ${event.apiPageCount} pages, total ${event.totalTweetCount} tweets, last page has ${event.lastPageTweetCount} tweets.*`;
       await discordDebugWebhookClient.send({ content: debugMsg });
     }
 
