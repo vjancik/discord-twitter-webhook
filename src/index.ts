@@ -56,6 +56,9 @@ const twitterApiClient = new TwitterApiClient({
 });
 
 console.log('Starting Twitter REST subscription.');
+discordDebugWebhookClient.send({ content: '*Polymarket Twitter Bot started.*' }).catch((error) => {
+  console.error('Failed to send startup debug message.', error);
+});
 
 // NOTE: Temporary filter to only forward tweets from a specific author due to API bug.
 // const TEMP_AUTHOR_FILTER = 'Polymarket';
@@ -108,10 +111,15 @@ const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) 
   });
 });
 
-const handleShutdown = (signal: NodeJS.Signals): void => {
+const handleShutdown = async (signal: NodeJS.Signals): Promise<void> => {
   console.log('Received ' + signal + '. Cleaning up and exiting.');
   unsubscribe();
   twitterApiClient.disconnect();
+  try {
+    await discordDebugWebhookClient.send({ content: `*Polymarket Twitter Bot stopped: Received ${signal}.*` });
+  } catch (error) {
+    console.error('Failed to send shutdown debug message.', error);
+  }
   process.exit(0);
 };
 
