@@ -61,12 +61,13 @@ console.log('Starting Twitter REST subscription.');
 // const TEMP_AUTHOR_FILTER = 'Polymarket';
 // const TEMP_AUTHOR_ID_FILTER = '1261335549215989760';
 // TODO: env variable
-const TEMP_TIME_FILTER =  30 * 60 * 1000 // 30 minutes
+const TEMP_TIME_FILTER = 30 * 60 * 1000 // 30 minutes
 
 const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) => {
   const forwardTweets = async () => {
     const tweets = event.tweets.reverse();
-    const [ validTweets, invalidTweets ] = splitArray(tweets, (tweet) => {
+
+    const [validTweets, invalidTweets] = splitArray(tweets, (tweet) => {
       // console.log(tweet);
       return tweet && (tweet.author.id === POLYMARKET_TWITTER_ID || tweet.author.id === KALSHI_TWITTER_ID)
         && new Date(tweet.createdAt).getTime() > Date.now() - TEMP_TIME_FILTER;
@@ -84,16 +85,21 @@ const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) 
       await discordDebugWebhookClient.send({ content: '*API Bug: Filtered out ' + invalidTweets.length + ' tweets.*' });
     }
 
+    if (event.apiPageCount && event.apiPageCount >= 2) {
+      const debugMsg = `*Event with multiple pages: ${event.apiPageCount} pages, last page has ${event.lastPageTweetCount} tweets.*`;
+      await discordDebugWebhookClient.send({ content: debugMsg });
+    }
+
     for (const message of formattedMessages) {
       await discordWebhookClient.send(message);
     }
 
     console.log(
       'Forwarded ' +
-        formattedMessages.length +
-        ' formatted tweet message(s) to Discord at ' +
-        new Date().toISOString() +
-        '.',
+      formattedMessages.length +
+      ' formatted tweet message(s) to Discord at ' +
+      new Date().toISOString() +
+      '.',
     );
   };
 

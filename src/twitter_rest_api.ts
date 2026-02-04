@@ -26,7 +26,7 @@ export class TwitterApiClient {
   private readonly subscribers = new Set<TweetSubscriber>();
   private readonly seenTweetIds = new Set<string>();
   private readonly seenTweetOrder: string[] = [];
-  private readonly maxSeenTweetIds = 500;
+  private readonly maxSeenTweetIds = 100;
   private readonly minimumRequestIntervalMs = 10000;
   private pollTimer: NodeJS.Timeout | undefined;
   private lastRequestTimeMs = 0;
@@ -84,7 +84,7 @@ export class TwitterApiClient {
           ? 'since_time:' + sinceTime
           : this.searchQuery + ' since_time:' + sinceTime;
 
-      const tweets = await this.fetchTweets(query);
+      const { tweets, apiPageCount, lastPageTweetCount } = await this.fetchTweets(query);
       if (tweets.length === 0) {
         return;
       }
@@ -98,6 +98,8 @@ export class TwitterApiClient {
         event_type: 'tweet',
         timestamp: Date.now(),
         tweets: newTweets,
+        apiPageCount,
+        lastPageTweetCount,
       };
 
       this.notifyTweetSubscribers(event);
@@ -125,9 +127,15 @@ export class TwitterApiClient {
     this.lastRequestTimeMs = Date.now();
   }
 
-  private async fetchTweets(query: string): Promise<TwitterTweet[]> {
+  private async fetchTweets(query: string): Promise<{
+    tweets: TwitterTweet[];
+    apiPageCount: number;
+    lastPageTweetCount: number;
+  }> {
     const collected: TwitterTweet[] = [];
     let cursor: string | undefined;
+    let apiPageCount = 0;
+    let lastPageTweetCount = 0;
 
     while (true) {
       const requestUrl = new URL(this.apiUrl);
@@ -157,9 +165,11 @@ export class TwitterApiClient {
       }
 
       const body = (await response.json()) as TwitterAdvancedSearchResponse;
-      if (Array.isArray(body.tweets)) {
-        collected.push(...body.tweets);
-      }
+      apiPageCount++;
+
+      const pageTweets = Array.isArray(body.tweets) ? body.tweets : [];
+      lastPageTweetCount = pageTweets.length;
+      collected.push(...pageTweets);
 
       const hasNextPage =
         Boolean(body.has_next_page) && typeof body.next_cursor === 'string' && body.next_cursor !== '';
@@ -172,7 +182,11 @@ export class TwitterApiClient {
       break;
     }
 
-    return collected;
+    return {
+      tweets: collected,
+      apiPageCount,
+      lastPageTweetCount,
+    };
   }
 
   private filterNewTweets(tweets: TwitterTweet[]): TwitterTweet[] {
