@@ -17,6 +17,7 @@ export type TwitterTweetMedia = {
   media_url?: string;
   url?: string;
   type?: string;
+  display_url?: string;
 };
 
 export type TwitterCardImageValue = {
@@ -39,6 +40,7 @@ export type TwitterCard = {
 
 export type TwitterTweet = {
   id: string;
+  url: string;
   text: string;
   createdAt: string;
   author: TwitterTweetAuthor;

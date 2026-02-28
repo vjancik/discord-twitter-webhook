@@ -4,8 +4,8 @@ import { type } from 'arktype';
 import { DiscordTweetMessageFormatter } from './discord_tweet_message_formatter.js';
 import { DiscordWebhookClient } from './discord_webhook_client.js';
 import { TwitterApiClient } from './twitter_rest_api.js';
-import { KALSHI_TWITTER_ID, POLYMARKET_TWITTER_ID, splitArray } from './util.js';
-import { type TwitterTweetEvent } from './twitter_types.js';
+import { allowedTwitterIds, splitArray } from './util.js';
+import { type TwitterTweet, type TwitterTweetEvent } from './twitter_types.js';
 
 dotenv.config();
 
@@ -66,15 +66,20 @@ discordDebugWebhookClient.send({ content: '*Polymarket Twitter Bot started.*' })
 // TODO: env variable
 const TEMP_TIME_FILTER = 30 * 60 * 1000 // 30 minutes
 
+const isValidTweet = (tweet: TwitterTweet): boolean => {
+  if (!tweet) return false;
+  
+  const isTargetAuthor = allowedTwitterIds.includes(tweet.author.id);
+  const isRecentEnough = new Date(tweet.createdAt).getTime() > Date.now() - TEMP_TIME_FILTER;
+
+  return isTargetAuthor && isRecentEnough;
+};
+
 const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) => {
   const forwardTweets = async () => {
     const tweets = event.tweets.reverse();
 
-    const [validTweets, invalidTweets] = splitArray(tweets, (tweet) => {
-      // console.log(tweet);
-      return tweet && (tweet.author.id === POLYMARKET_TWITTER_ID || tweet.author.id === KALSHI_TWITTER_ID)
-        && new Date(tweet.createdAt).getTime() > Date.now() - TEMP_TIME_FILTER;
-    });
+    const [validTweets, invalidTweets] = splitArray(tweets, isValidTweet);
 
     const formattedMessages = DiscordTweetMessageFormatter.formatTweets(validTweets);
 

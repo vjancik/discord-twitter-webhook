@@ -7,6 +7,7 @@ export type DiscordEmbedField = {
 export type DiscordEmbed = {
   title?: string;
   description?: string;
+  url?: string;
   author?: {
     name: string;
     icon_url?: string;
@@ -14,6 +15,9 @@ export type DiscordEmbed = {
   fields?: DiscordEmbedField[];
   timestamp?: string;
   image?: {
+    url: string;
+  };
+  video?: {
     url: string;
   };
 };
