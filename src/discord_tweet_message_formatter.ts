@@ -1,6 +1,6 @@
 import he from "he";
 import { type DiscordEmbed, type DiscordMessagePayload } from "./discord_types.js";
-import { type TwitterTweet } from "./twitter_types.js";
+import { type TwitterCardBindingValue, type TwitterTweet } from "./twitter_types.js";
 import { authorUserNameMap } from "./util.js";
 
 const MAX_EMBED_DESCRIPTION_LENGTH = 4096;
@@ -130,13 +130,16 @@ export class DiscordTweetMessageFormatter {
     //   collect(media?.media_url_https ?? media?.media_url ?? media?.url);
     // }
 
-    // const bindingValues = [...(tweet.card?.binding_values ?? [])];
-    // bindingValues.sort((left, right) => this.getImageResolution(right) - this.getImageResolution(left));
+    const bindingValues = [...(tweet.card?.binding_values ?? [])];
+    bindingValues.sort((left, right) => this.getImageResolution(right) - this.getImageResolution(left));
 
-    // for (const binding of bindingValues) {
-    //   const imageBinding = this.getImageUrlFromBinding(binding);
-    //   collect(imageBinding);
-    // }
+    for (const binding of bindingValues) {
+      const imageBinding = this.getImageUrlFromBinding(binding);
+      if (imageBinding) {
+        collect(imageBinding);
+        break;
+      }
+    }
 
     return Array.from(urls);
   }
@@ -163,19 +166,19 @@ export class DiscordTweetMessageFormatter {
     return Array.from(urls);
   }
 
-//   private static getImageUrlFromBinding(binding: TwitterCardBindingValue): string | undefined {
-//     return binding.value?.image_value?.url;
-//   }
+  private static getImageUrlFromBinding(binding: TwitterCardBindingValue): string | undefined {
+    return binding.value?.image_value?.url;
+  }
 
-//   private static getImageResolution(binding: TwitterCardBindingValue): number {
-//     const width = binding.value?.image_value?.width;
-//     const height = binding.value?.image_value?.height;
+  private static getImageResolution(binding: TwitterCardBindingValue): number {
+    const width = binding.value?.image_value?.width;
+    const height = binding.value?.image_value?.height;
 
-//     if (typeof width !== "number" || typeof height !== "number") {
-//       return 0;
-//     }
+    if (typeof width !== "number" || typeof height !== "number") {
+      return 0;
+    }
 
-//     return width * height;
-//   }
+    return width * height;
+  }
 }
 
