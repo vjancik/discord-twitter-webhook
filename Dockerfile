@@ -1,23 +1,17 @@
-FROM node:24-alpine AS base
+FROM oven/bun:1.3.11-alpine AS base
+WORKDIR /usr/src/app
 
-ENV PNPM_HOME="/pnpm"
-ENV PATH="$PNPM_HOME:$PATH"
-RUN corepack enable pnpm
-COPY . /app
-WORKDIR /app
+FROM base AS install
+RUN mkdir -p /temp/prod
+COPY package.json bun.lock /temp/prod/
+RUN cd /temp/prod && bun install --frozen-lockfile --production
 
-FROM base AS prod-deps
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --prod --frozen-lockfile
-
-FROM base AS build
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
-RUN pnpm run build
-
-FROM base
-COPY --from=prod-deps /app/node_modules /app/node_modules
-COPY --from=build /app/dist /app/dist
+FROM base AS release
+COPY --from=install /temp/prod/node_modules node_modules
+COPY src ./src
+COPY package.json .
 
 ENV NODE_ENV=production
-WORKDIR /app
 
-CMD [ "node", "./dist/index.js" ]
+USER bun
+ENTRYPOINT [ "bun", "./src/index.ts" ]
