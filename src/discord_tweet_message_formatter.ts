@@ -1,5 +1,6 @@
 import he from "he";
 import { type DiscordEmbed, type DiscordMessagePayload } from "./discord_types.js";
+import { repairMojibake } from "./text_encoding.js";
 import { type TwitterCardBindingValue, type TwitterTweet } from "./twitter_types.js";
 import { authorUserNameMap } from "./util.js";
 
@@ -13,8 +14,8 @@ export class DiscordTweetMessageFormatter {
   private static buildMessage(tweet: TwitterTweet): DiscordMessagePayload {
     const authorHandle = '@' + (tweet.author.userName || authorUserNameMap[tweet.author.id] || "N/A");
     
-    let decodedText = he.decode(tweet.text);
-    
+    let decodedText = this.decodeText(tweet);
+
     // Remove t.co URLs
     decodedText = decodedText.replace(/https?:\/\/t\.co\/\w+/g, '').trim();
 
@@ -74,6 +75,29 @@ export class DiscordTweetMessageFormatter {
     return {
       embeds: embeds,
     };
+  }
+
+  private static decodeText(tweet: TwitterTweet): string {
+    // Repair after he.decode so mojibake delivered as numeric entities (&#226;&#128;&#153;) is caught too.
+    const { text, repairedCount, hasReplacementChars } = repairMojibake(he.decode(tweet.text));
+
+    if (repairedCount > 0 || hasReplacementChars) {
+      console.warn(
+        new Date().toISOString() +
+          ": Malformed characters in tweet " +
+          tweet.id +
+          " (repaired " +
+          repairedCount +
+          " sequence(s)" +
+          (hasReplacementChars ? ", unrepairable U+FFFD remaining" : "") +
+          ").\n  Raw:      " +
+          JSON.stringify(tweet.text) +
+          "\n  Repaired: " +
+          JSON.stringify(text),
+      );
+    }
+
+    return text;
   }
 
   private static truncateDescription(text: string): string {
