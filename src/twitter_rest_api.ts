@@ -4,6 +4,8 @@ export type TwitterApiClientOptions = {
   apiKey: string;
   searchQuery: string;
   pollingIntervalSeconds: number;
+  /** Look-back for since_time until the first successful poll. Defaults to pollingIntervalSeconds when undefined or negative. */
+  catchUpIntervalSeconds?: number | undefined;
   apiUrl?: string;
 };
 
@@ -51,7 +53,11 @@ export class TwitterApiClient {
     this.pollingIntervalSeconds = Math.max(1, Math.floor(options.pollingIntervalSeconds));
     this.pollingIntervalMs = this.pollingIntervalSeconds * 1000;
     this.apiUrl = options.apiUrl ?? defaultApiUrl;
-    this.nextSinceTimeSec = Math.max(0, Math.floor(Date.now() / 1000) - this.pollingIntervalSeconds);
+    const catchUpIntervalSeconds =
+      options.catchUpIntervalSeconds === undefined || options.catchUpIntervalSeconds < 0
+        ? this.pollingIntervalSeconds
+        : Math.floor(options.catchUpIntervalSeconds);
+    this.nextSinceTimeSec = Math.max(0, Math.floor(Date.now() / 1000) - catchUpIntervalSeconds);
 
     this.startPolling();
   }

@@ -15,6 +15,7 @@ const envSchema = type({
   TWITTER_POSTS_API: 'string',
   TWITTER_SEARCH_QUERY: 'string',
   POLLING_INTERVAL_SECONDS: 'string',
+  CATCH_UP_INTERVAL_SECONDS: 'string | undefined',
 });
 
 const parsedEnv = envSchema({
@@ -23,6 +24,7 @@ const parsedEnv = envSchema({
   TWITTER_POSTS_API: process.env['TWITTER_POSTS_API'],
   TWITTER_SEARCH_QUERY: process.env['TWITTER_SEARCH_QUERY'],
   POLLING_INTERVAL_SECONDS: process.env['POLLING_INTERVAL_SECONDS'],
+  CATCH_UP_INTERVAL_SECONDS: process.env['CATCH_UP_INTERVAL_SECONDS'],
 });
 
 if (parsedEnv instanceof type.errors) {
@@ -35,6 +37,16 @@ if (parsedEnv instanceof type.errors) {
 const pollingIntervalSeconds = Number(parsedEnv.POLLING_INTERVAL_SECONDS);
 if (!Number.isFinite(pollingIntervalSeconds) || pollingIntervalSeconds <= 0) {
   const message = 'POLLING_INTERVAL_SECONDS must be a positive number.';
+  console.error(message);
+  process.exitCode = 1;
+  throw new Error(message);
+}
+
+// Unset or empty falls back to the polling interval (negative values too, handled by the client).
+const rawCatchUpInterval = parsedEnv.CATCH_UP_INTERVAL_SECONDS?.trim();
+const catchUpIntervalSeconds = rawCatchUpInterval ? Number(rawCatchUpInterval) : undefined;
+if (catchUpIntervalSeconds !== undefined && !Number.isFinite(catchUpIntervalSeconds)) {
+  const message = 'CATCH_UP_INTERVAL_SECONDS must be a number when set.';
   console.error(message);
   process.exitCode = 1;
   throw new Error(message);
@@ -53,6 +65,7 @@ const twitterApiClient = new TwitterApiClient({
   apiKey: twitterApiKey,
   searchQuery: twitterSearchQuery,
   pollingIntervalSeconds,
+  catchUpIntervalSeconds,
 });
 
 console.log('Starting Twitter REST subscription.');
