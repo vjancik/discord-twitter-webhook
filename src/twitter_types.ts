@@ -57,6 +57,8 @@ export type TwitterTweetEvent = TwitterApiEvent & {
   event_type: "tweet";
   timestamp: number | string;
   tweets: TwitterTweet[];
+  /** The since_time (unix seconds) sent with the search that produced these tweets. */
+  sinceTimeSec: number;
   apiPageCount: number;
   lastPageTweetCount: number;
   totalTweetCount: number;

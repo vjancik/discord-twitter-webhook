@@ -4,7 +4,7 @@ import { type } from 'arktype';
 import { DiscordTweetMessageFormatter } from './discord_tweet_message_formatter.js';
 import { DiscordWebhookClient } from './discord_webhook_client.js';
 import { TwitterApiClient } from './twitter_rest_api.js';
-import { allowedTwitterIds, splitArray } from './util.js';
+import { allowedTwitterIds, compareTweetIdsAscending } from './util.js';
 import { type TwitterTweet, type TwitterTweetEvent } from './twitter_types.js';
 
 dotenv.config();
@@ -60,26 +60,43 @@ discordDebugWebhookClient.send({ content: '*Polymarket Twitter Bot started.*' })
   console.error('Failed to send startup debug message.', error);
 });
 
-// NOTE: Temporary filter to only forward tweets from a specific author due to API bug.
-// const TEMP_AUTHOR_FILTER = 'Polymarket';
-// const TEMP_AUTHOR_ID_FILTER = '1261335549215989760';
-// TODO: env variable
-const TEMP_TIME_FILTER = 30 * 60 * 1000 // 30 minutes
+// NOTE: Workarounds for two API bugs:
+// - the API sometimes ignores `from:` and returns tweets from other authors
+// - the API sometimes ignores `since_time` and resends old tweets
+// The debug channel reports each separately; once a counter stays at 0 its check can be removed.
+// Margin below since_time because createdAt is rounded to the minute.
+const SINCE_TIME_MARGIN_MS = 2 * 60 * 1000;
 
-const isValidTweet = (tweet: TwitterTweet): boolean => {
-  if (!tweet) return false;
-  
-  const isTargetAuthor = allowedTwitterIds.includes(tweet.author.id);
-  const isRecentEnough = new Date(tweet.createdAt).getTime() > Date.now() - TEMP_TIME_FILTER;
+type TweetRejectionReason = 'wrongAuthor' | 'olderThanWindow';
 
-  return isTargetAuthor && isRecentEnough;
+const getTweetRejectionReason = (tweet: TwitterTweet, sinceTimeSec: number): TweetRejectionReason | undefined => {
+  if (!tweet?.author || !allowedTwitterIds.includes(tweet.author.id)) {
+    return 'wrongAuthor';
+  }
+
+  const createdAtMs = new Date(tweet.createdAt).getTime();
+  if (!(createdAtMs >= sinceTimeSec * 1000 - SINCE_TIME_MARGIN_MS)) {
+    return 'olderThanWindow';
+  }
+
+  return undefined;
 };
 
 const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) => {
   const forwardTweets = async () => {
-    const tweets = event.tweets.reverse();
+    // API order is roughly newest-first but not guaranteed, so sort oldest-first by snowflake ID.
+    const tweets = [...event.tweets].sort(compareTweetIdsAscending);
 
-    const [validTweets, invalidTweets] = splitArray(tweets, isValidTweet);
+    const validTweets: TwitterTweet[] = [];
+    const rejectionCounts: Record<TweetRejectionReason, number> = { wrongAuthor: 0, olderThanWindow: 0 };
+    for (const tweet of tweets) {
+      const reason = getTweetRejectionReason(tweet, event.sinceTimeSec);
+      if (reason) {
+        rejectionCounts[reason]++;
+      } else {
+        validTweets.push(tweet);
+      }
+    }
 
     const formattedMessages = DiscordTweetMessageFormatter.formatTweets(validTweets);
 
@@ -88,9 +105,11 @@ const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) 
     //   return;
     // }
 
-    if (invalidTweets.length !== 0) {
-      console.log('Filtered out ' + invalidTweets.length + ' tweet(s) that don\'t match the filter.');
-      await discordDebugWebhookClient.send({ content: '*API Bug: Filtered out ' + invalidTweets.length + ' tweets.*' });
+    const { wrongAuthor, olderThanWindow } = rejectionCounts;
+    if (wrongAuthor + olderThanWindow !== 0) {
+      const summary = 'wrong author: ' + wrongAuthor + ', older than window: ' + olderThanWindow;
+      console.log('Filtered out ' + (wrongAuthor + olderThanWindow) + ' tweet(s) (' + summary + ').');
+      await discordDebugWebhookClient.send({ content: '*API Bug: Filtered out tweets (' + summary + ').*' });
     }
 
     if (event.apiPageCount && event.apiPageCount >= 2) {

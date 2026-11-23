@@ -25,3 +25,13 @@ export const authorUserNameMap: { [key: string]: string } = {
   [KALSHI_TWITTER_ID]: 'Kalshi',
   [NEXTA_TWITTER_ID]: 'nexta_tv',
 }
+
+
+// Tweet IDs are snowflakes (time-ordered numeric strings without leading zeros), so comparing
+// length first and then lexicographically orders them chronologically without BigInt parsing.
+export function compareTweetIdsAscending(a: { id: string }, b: { id: string }): number {
+  if (a.id.length !== b.id.length) {
+    return a.id.length - b.id.length;
+  }
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
