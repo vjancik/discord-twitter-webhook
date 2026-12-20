@@ -6,6 +6,15 @@ import { authorUserNameMap } from "./util.js";
 
 const MAX_EMBED_DESCRIPTION_LENGTH = 4096;
 
+export type SocialPostContent = {
+  authorHandle: string;
+  text: string;
+  url: string;
+  createdAt: string;
+  imageUrls: string[];
+  videoUrls: string[];
+};
+
 export class DiscordTweetMessageFormatter {
   static formatTweets(tweets: TwitterTweet[]): DiscordMessagePayload[] {
     return tweets.map((tweet) => this.buildMessage(tweet));
@@ -19,9 +28,21 @@ export class DiscordTweetMessageFormatter {
     // Remove t.co URLs
     decodedText = decodedText.replace(/https?:\/\/t\.co\/\w+/g, '').trim();
 
-    const imageUrls = this.extractImageUrls(tweet);
-    const videoUrls = this.extractVideoUrls(tweet);
-    
+    return this.buildPayload({
+      authorHandle,
+      text: decodedText,
+      url: tweet.url,
+      createdAt: tweet.createdAt,
+      imageUrls: this.extractImageUrls(tweet),
+      videoUrls: this.extractVideoUrls(tweet),
+    });
+  }
+
+  /** Builds the message for a post of any source (X or Bluesky). */
+  static buildPayload(post: SocialPostContent): DiscordMessagePayload {
+    const { authorHandle, url, imageUrls, videoUrls } = post;
+    let text = post.text;
+
     const mediaLinks: string[] = [];
     videoUrls.forEach((url, i) => {
       mediaLinks.push(`[Video #${i + 1}](${url})`);
@@ -34,11 +55,11 @@ export class DiscordTweetMessageFormatter {
     }
 
     if (mediaLinks.length > 0) {
-      decodedText += '\n\n*' + mediaLinks.join(', ') + '*';
+      text += '\n\n*' + mediaLinks.join(', ') + '*';
     }
 
-    const embedDescription = this.truncateDescription(decodedText);
-    const timestamp = this.toIsoTimestamp(tweet.createdAt);
+    const embedDescription = this.truncateDescription(text);
+    const timestamp = this.toIsoTimestamp(post.createdAt);
 
     const embeds: DiscordEmbed[] = [];
     const numImages = Math.min(imageUrls.length, 4);
@@ -46,7 +67,7 @@ export class DiscordTweetMessageFormatter {
     if (numImages > 0) {
       for (let i = 0; i < numImages; i++) {
         const embed: DiscordEmbed = {
-          url: tweet.url,
+          url,
           image: { url: imageUrls[i] as string },
         };
         
@@ -64,7 +85,7 @@ export class DiscordTweetMessageFormatter {
       const embed: DiscordEmbed = {
         description: embedDescription,
         author: { name: authorHandle },
-        url: tweet.url,
+        url,
       };
       if (timestamp) {
         embed.timestamp = timestamp;

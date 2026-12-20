@@ -1,5 +1,9 @@
 import { type DiscordMessagePayload } from './discord_types.js';
 
+// Waits between attempts after network errors and 5xx responses. Rate limits (429) are retried separately,
+// for as long as Discord asks to.
+const RETRY_DELAYS_MS = [2000, 5000, 15000, 30000, 60000];
+
 export class DiscordWebhookClient {
   constructor(private readonly webhookUrl: string) {
     if (webhookUrl.length === 0) {
@@ -9,6 +13,18 @@ export class DiscordWebhookClient {
 
   private async delay(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  private async delayRetry(reason: string, retryDelayMs: number): Promise<void> {
+    console.warn(
+      new Date().toISOString() +
+        ': Discord webhook request failed with ' +
+        reason +
+        '. Retrying in ' +
+        retryDelayMs / 1000 +
+        's.',
+    );
+    await this.delay(retryDelayMs);
   }
 
   private parseSecondsHeader(value: string | null): number | undefined {
@@ -60,14 +76,27 @@ export class DiscordWebhookClient {
       throw new Error('Discord message payload requires content or embeds.');
     }
 
+    let failedAttempts = 0;
+
     while (true) {
-      const response = await fetch(this.webhookUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
+      let response: Response;
+      try {
+        response = await fetch(this.webhookUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        });
+      } catch (error) {
+        const retryDelayMs = RETRY_DELAYS_MS[failedAttempts++];
+        if (retryDelayMs === undefined) {
+          throw error;
+        }
+
+        await this.delayRetry(error instanceof Error ? error.message : String(error), retryDelayMs);
+        continue;
+      }
 
       if (response.ok) {
         return;
@@ -77,6 +106,14 @@ export class DiscordWebhookClient {
         const retryDelayMs = await this.getRetryDelayMs(response);
         await this.delay(retryDelayMs);
         continue;
+      }
+
+      if (response.status >= 500) {
+        const retryDelayMs = RETRY_DELAYS_MS[failedAttempts++];
+        if (retryDelayMs !== undefined) {
+          await this.delayRetry('status ' + response.status, retryDelayMs);
+          continue;
+        }
       }
 
       const errorText = await response.text();

@@ -1,6 +1,9 @@
 import dotenv from 'dotenv';
 import { type } from 'arktype';
 
+import { BlueskyApiClient } from './bluesky_api.js';
+import { type BlueskyPost } from './bluesky_types.js';
+import { DiscordBlueskyMessageFormatter } from './discord_bluesky_message_formatter.js';
 import { DiscordTweetMessageFormatter } from './discord_tweet_message_formatter.js';
 import { DiscordWebhookClient } from './discord_webhook_client.js';
 import { TwitterApiClient } from './twitter_rest_api.js';
@@ -12,8 +15,7 @@ dotenv.config();
 const envSchema = type({
   DISCORD_WEBHOOK_URL: 'string',
   DISCORD_DEBUG_WEBHOOK_URL: 'string',
-  TWITTER_POSTS_API: 'string',
-  TWITTER_SEARCH_QUERY: 'string',
+  POST_SOURCE: "'bluesky' | 'twitter'",
   POLLING_INTERVAL_SECONDS: 'string',
   CATCH_UP_INTERVAL_SECONDS: 'string | undefined',
 });
@@ -21,8 +23,7 @@ const envSchema = type({
 const parsedEnv = envSchema({
   DISCORD_WEBHOOK_URL: process.env['DISCORD_WEBHOOK_URL'],
   DISCORD_DEBUG_WEBHOOK_URL: process.env['DISCORD_DEBUG_WEBHOOK_URL'],
-  TWITTER_POSTS_API: process.env['TWITTER_POSTS_API'],
-  TWITTER_SEARCH_QUERY: process.env['TWITTER_SEARCH_QUERY'],
+  POST_SOURCE: process.env['POST_SOURCE'] || 'bluesky',
   POLLING_INTERVAL_SECONDS: process.env['POLLING_INTERVAL_SECONDS'],
   CATCH_UP_INTERVAL_SECONDS: process.env['CATCH_UP_INTERVAL_SECONDS'],
 });
@@ -52,26 +53,26 @@ if (catchUpIntervalSeconds !== undefined && !Number.isFinite(catchUpIntervalSeco
   throw new Error(message);
 }
 
+// Settings of the post sources are only required for the source in use.
+const getRequiredEnv = (name: string): string => {
+  const value = process.env[name];
+  if (value === undefined) {
+    const message = name + ' must be set when POST_SOURCE is ' + parsedEnv.POST_SOURCE + '.';
+    console.error(message);
+    process.exitCode = 1;
+    throw new Error(message);
+  }
+  return value;
+};
+
 const {
   DISCORD_WEBHOOK_URL: webhookUrl,
   DISCORD_DEBUG_WEBHOOK_URL: debugWebhookUrl,
-  TWITTER_POSTS_API: twitterApiKey,
-  TWITTER_SEARCH_QUERY: twitterSearchQuery,
+  POST_SOURCE: postSource,
 } = parsedEnv;
 
 const discordWebhookClient = new DiscordWebhookClient(webhookUrl);
 const discordDebugWebhookClient = new DiscordWebhookClient(debugWebhookUrl);
-const twitterApiClient = new TwitterApiClient({
-  apiKey: twitterApiKey,
-  searchQuery: twitterSearchQuery,
-  pollingIntervalSeconds,
-  catchUpIntervalSeconds,
-});
-
-console.log('Starting Twitter REST subscription.');
-discordDebugWebhookClient.send({ content: '*Polymarket Twitter Bot started.*' }).catch((error) => {
-  console.error('Failed to send startup debug message.', error);
-});
 
 // NOTE: Workarounds for two API bugs:
 // - the API sometimes ignores `from:` and returns tweets from other authors
@@ -95,65 +96,127 @@ const getTweetRejectionReason = (tweet: TwitterTweet, sinceTimeSec: number): Twe
   return undefined;
 };
 
-const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) => {
-  const forwardTweets = async () => {
-    // API order is roughly newest-first but not guaranteed, so sort oldest-first by snowflake ID.
-    const tweets = [...event.tweets].sort(compareTweetIdsAscending);
+type PostSource = { disconnect: () => void };
 
-    const validTweets: TwitterTweet[] = [];
-    const rejectionCounts: Record<TweetRejectionReason, number> = { wrongAuthor: 0, olderThanWindow: 0 };
-    for (const tweet of tweets) {
-      const reason = getTweetRejectionReason(tweet, event.sinceTimeSec);
-      if (reason) {
-        rejectionCounts[reason]++;
-      } else {
-        validTweets.push(tweet);
+const startTwitterSource = (): PostSource => {
+  const twitterApiClient = new TwitterApiClient({
+    apiKey: getRequiredEnv('TWITTER_POSTS_API'),
+    searchQuery: getRequiredEnv('TWITTER_SEARCH_QUERY'),
+    pollingIntervalSeconds,
+    catchUpIntervalSeconds,
+  });
+
+  const unsubscribe = twitterApiClient.subscribeTweets((event: TwitterTweetEvent) => {
+    const forwardTweets = async () => {
+      // API order is roughly newest-first but not guaranteed, so sort oldest-first by snowflake ID.
+      const tweets = [...event.tweets].sort(compareTweetIdsAscending);
+
+      const validTweets: TwitterTweet[] = [];
+      const rejectionCounts: Record<TweetRejectionReason, number> = { wrongAuthor: 0, olderThanWindow: 0 };
+      for (const tweet of tweets) {
+        const reason = getTweetRejectionReason(tweet, event.sinceTimeSec);
+        if (reason) {
+          rejectionCounts[reason]++;
+        } else {
+          validTweets.push(tweet);
+        }
+      }
+
+      const formattedMessages = DiscordTweetMessageFormatter.formatTweets(validTweets);
+
+      // if (formattedMessages.length === 0) {
+      //   console.log('Received tweet event without tweets to forward.');
+      //   return;
+      // }
+
+      const { wrongAuthor, olderThanWindow } = rejectionCounts;
+      if (wrongAuthor + olderThanWindow !== 0) {
+        const summary = 'wrong author: ' + wrongAuthor + ', older than window: ' + olderThanWindow;
+        console.log('Filtered out ' + (wrongAuthor + olderThanWindow) + ' tweet(s) (' + summary + ').');
+        await discordDebugWebhookClient.send({ content: '*API Bug: Filtered out tweets (' + summary + ').*' });
+      }
+
+      if (event.apiPageCount && event.apiPageCount >= 2) {
+        const debugMsg = `*Event with multiple pages: ${event.apiPageCount} pages, total ${event.totalTweetCount} tweets, last page has ${event.lastPageTweetCount} tweets.*`;
+        await discordDebugWebhookClient.send({ content: debugMsg });
+      }
+
+      for (const message of formattedMessages) {
+        await discordWebhookClient.send(message);
+      }
+
+      console.log(
+        'Forwarded ' +
+        formattedMessages.length +
+        ' formatted tweet message(s) to Discord at ' +
+        new Date().toISOString() +
+        '.',
+      );
+    };
+
+    forwardTweets().catch((error) => {
+      console.error('Failed to forward Twitter message.', error);
+    });
+  });
+
+  return {
+    disconnect: () => {
+      unsubscribe();
+      twitterApiClient.disconnect();
+    },
+  };
+};
+
+const startBlueskySource = (): PostSource => {
+  const blueskyApiClient = new BlueskyApiClient({
+    actor: getRequiredEnv('BLUESKY_ACTOR'),
+    keywords: getRequiredEnv('BLUESKY_KEYWORDS'),
+    pollingIntervalSeconds,
+    catchUpIntervalSeconds,
+    onSilence: (message) => {
+      discordDebugWebhookClient.send({ content: '*' + message + '*' }).catch((error) => {
+        console.error('Failed to send silence debug message.', error);
+      });
+    },
+  });
+
+  const forwardPosts = async (posts: BlueskyPost[]) => {
+    let forwardedCount = 0;
+    for (const post of posts) {
+      try {
+        await discordWebhookClient.send(DiscordBlueskyMessageFormatter.formatPost(post));
+        forwardedCount++;
+      } catch (error) {
+        console.error('Failed to forward Bluesky post ' + post.uri + '.', error);
       }
     }
 
-    const formattedMessages = DiscordTweetMessageFormatter.formatTweets(validTweets);
-
-    // if (formattedMessages.length === 0) {
-    //   console.log('Received tweet event without tweets to forward.');
-    //   return;
-    // }
-
-    const { wrongAuthor, olderThanWindow } = rejectionCounts;
-    if (wrongAuthor + olderThanWindow !== 0) {
-      const summary = 'wrong author: ' + wrongAuthor + ', older than window: ' + olderThanWindow;
-      console.log('Filtered out ' + (wrongAuthor + olderThanWindow) + ' tweet(s) (' + summary + ').');
-      await discordDebugWebhookClient.send({ content: '*API Bug: Filtered out tweets (' + summary + ').*' });
-    }
-
-    if (event.apiPageCount && event.apiPageCount >= 2) {
-      const debugMsg = `*Event with multiple pages: ${event.apiPageCount} pages, total ${event.totalTweetCount} tweets, last page has ${event.lastPageTweetCount} tweets.*`;
-      await discordDebugWebhookClient.send({ content: debugMsg });
-    }
-
-    for (const message of formattedMessages) {
-      await discordWebhookClient.send(message);
-    }
-
     console.log(
-      'Forwarded ' +
-      formattedMessages.length +
-      ' formatted tweet message(s) to Discord at ' +
-      new Date().toISOString() +
-      '.',
+      new Date().toISOString() + ': Forwarded ' + forwardedCount + ' of ' + posts.length + ' Bluesky post(s) to Discord.',
     );
   };
 
-  forwardTweets().catch((error) => {
-    console.error('Failed to forward Twitter message.', error);
+  blueskyApiClient.subscribePosts((posts) => {
+    forwardPosts(posts).catch((error) => {
+      console.error('Failed to forward Bluesky posts.', error);
+    });
   });
+
+  return blueskyApiClient;
+};
+
+console.log('Starting ' + postSource + ' subscription.');
+const activeSource = postSource === 'twitter' ? startTwitterSource() : startBlueskySource();
+
+discordDebugWebhookClient.send({ content: '*Polymarket Bot started (source: ' + postSource + ').*' }).catch((error) => {
+  console.error('Failed to send startup debug message.', error);
 });
 
 const handleShutdown = async (signal: NodeJS.Signals): Promise<void> => {
   console.log('Received ' + signal + '. Cleaning up and exiting.');
-  unsubscribe();
-  twitterApiClient.disconnect();
+  activeSource.disconnect();
   try {
-    await discordDebugWebhookClient.send({ content: `*Polymarket Twitter Bot stopped: Received ${signal}.*` });
+    await discordDebugWebhookClient.send({ content: `*Polymarket Bot stopped: Received ${signal}.*` });
   } catch (error) {
     console.error('Failed to send shutdown debug message.', error);
   }
