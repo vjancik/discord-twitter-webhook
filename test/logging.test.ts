@@ -8,9 +8,9 @@ function setup(fail = false) {
   const messages: string[] = [];
   const own = testLogger();
   const webhook = {
-    async send(payload: any) {
+    async send(payload: object) {
       if (fail) throw new Error("no channel");
-      messages.push(payload.content);
+      messages.push((payload as { content: string }).content);
       return "1";
     },
   };

@@ -1,5 +1,6 @@
 import { BaseType, CursoredData, type Tweet } from "rettiwt-api";
 import type { Target } from "../src/config.ts";
+import type { Card } from "../src/discord/card.ts";
 import { createLogger } from "../src/logger.ts";
 import { parsePost, type Post, type RawPost } from "../src/x/post.ts";
 
@@ -35,6 +36,17 @@ type RawOptions = {
   pinned?: boolean;
 };
 
+/** The parts of a raw post that tests change. Rettiwt's own type only allows complete posts. */
+type EditableRawPost = {
+  rest_id: string;
+  legacy: Record<string, unknown>;
+  core: { user_results: { result: { rest_id: string; legacy: Record<string, unknown> } } };
+  note_tweet?: unknown;
+  quoted_status_result?: unknown;
+};
+/** The same object, under a type that can be changed. */
+export const editable = (raw: RawPost) => raw as unknown as EditableRawPost;
+
 /** A plain post in X's own format, made from a real one. */
 export function rawPost({
   id,
@@ -45,9 +57,8 @@ export function rawPost({
   authorId,
   pinned,
 }: RawOptions): RawPost {
-  const raw = structuredClone(
-    sample.find((r) => !r.legacy.extended_entities && !r.legacy.retweeted_status_result)!,
-  ) as any;
+  const post = structuredClone(sample.find((r) => !r.legacy.extended_entities && !r.legacy.retweeted_status_result)!);
+  const raw = editable(post);
   raw.rest_id = id;
   Object.assign(raw.legacy, {
     id_str: id,
@@ -61,7 +72,7 @@ export function rawPost({
   const user = raw.core.user_results.result;
   if (authorId) user.rest_id = authorId;
   user.legacy.pinned_tweet_ids_str = pinned ? [id] : [];
-  return raw;
+  return post;
 }
 
 export const post = (overrides: Partial<Post> = {}): Post => ({
@@ -70,9 +81,19 @@ export const post = (overrides: Partial<Post> = {}): Post => ({
   ...overrides,
 });
 
+/** The text blocks of a card, in order. */
+export const cardTexts = (card: Card) =>
+  card.components[0]!.components.flatMap((part) => (part.type === 10 ? [part.content] : []));
+
+/** The media addresses in each gallery of a card. */
+export const cardGalleries = (card: Card) =>
+  card.components[0]!.components.flatMap((part) =>
+    part.type === 12 ? [part.items.map((item) => item.media.url)] : [],
+  );
+
 /** A logger that collects its lines. */
 export function testLogger() {
-  const lines: Record<string, any>[] = [];
+  const lines: Record<string, unknown>[] = [];
   const output = { write: (line: string) => void lines.push(JSON.parse(line)) };
   return { log: createLogger({ level: "trace", interactive: false, output }), lines };
 }

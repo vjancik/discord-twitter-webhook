@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { buildCard } from "../src/discord/card.ts";
+import { buildCard, type Card } from "../src/discord/card.ts";
 import { MediaCheck } from "../src/discord/media-check.ts";
 import type { MediaState } from "../src/discord/webhook.ts";
 import type { Media } from "../src/x/post.ts";
-import { post, testClock, testLogger } from "./helpers.ts";
+import { cardGalleries, cardTexts, post, testClock, testLogger } from "./helpers.ts";
 
 const video = (name: string): Media => ({
   kind: "video",
@@ -19,14 +19,10 @@ async function run(media: Media[], load: (url: string, read: number) => MediaSta
   const versions: string[][] = [];
   const render = (attempts: number[]) => buildCard(post({ text: "", media }), 1, attempts);
   let reads = 0;
-  let current: ReturnType<typeof render>;
-  const parts = () => current.components[0]!.components as any[];
-  const urls = () =>
-    parts()
-      .flatMap((c) => c.items ?? [])
-      .map((i): string => i.media.url);
+  let current: Card;
+  const urls = () => cardGalleries(current).flat();
   const show = (payload: object) => {
-    current = payload as typeof current;
+    current = payload as Card;
     reads = 0;
     versions.push(urls());
   };
@@ -36,8 +32,8 @@ async function run(media: Media[], load: (url: string, read: number) => MediaSta
     mediaStates: async () => (reads++, urls().map((url) => load(url, reads))),
   };
   await new MediaCheck({ webhook, signal, sleep: clock.sleep }).run("1", media, render, log);
-  const texts = parts().filter((c) => c.type === 10);
-  return { versions, links: texts.length > 1 ? texts[0].content : "", slept: clock.slept, lines };
+  const texts = cardTexts(current!);
+  return { versions, links: texts.length > 1 ? texts[0] : "", slept: clock.slept, lines };
 }
 const only =
   (...good: string[]) =>

@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { parsePost, type RawPost } from "../src/x/post.ts";
-import { sample, SAMPLE_ID, sampleNews, rawPost } from "./helpers.ts";
+import { editable, sample, SAMPLE_ID, sampleNews, rawPost } from "./helpers.ts";
 
 const withMedia = (raw: RawPost, link: string) => {
-  (raw.legacy as any).extended_entities = {
+  editable(raw).legacy.extended_entities = {
     media: [{ id_str: "9", type: "photo", url: link, media_url_https: "https://pbs.twimg.com/a.jpg" }],
   };
   return raw;
@@ -43,8 +43,8 @@ test("text cleanup", () => {
 });
 
 test("a long post with media keeps its last real link", () => {
-  const raw = withMedia(rawPost({ id: "1", at: 1, text: "Short… https://t.co/media" }), "https://t.co/media") as any;
-  raw.note_tweet = { note_tweet_results: { result: { text: "The full text https://t.co/real" } } };
+  const raw = withMedia(rawPost({ id: "1", at: 1, text: "Short… https://t.co/media" }), "https://t.co/media");
+  editable(raw).note_tweet = { note_tweet_results: { result: { text: "The full text https://t.co/real" } } };
   expect(parsePost(raw).text).toBe("The full text https://t.co/real");
 });
 
@@ -52,10 +52,10 @@ test("replies to others and quotes", () => {
   expect(parsePost(rawPost({ id: "2", at: 1, replyTo: { id: "1", userId: "42" } })).reply).toBe("other");
   expect(parsePost(rawPost({ id: "2", at: 1, replyTo: { id: "1", userId: SAMPLE_ID } })).reply).toBe("thread");
 
-  const raw = rawPost({ id: "3", at: 1, text: "This is huge" }) as any;
-  raw.legacy.is_quote_status = true;
+  const raw = rawPost({ id: "3", at: 1, text: "This is huge" });
+  editable(raw).legacy.is_quote_status = true;
   expect(parsePost(raw)).toMatchObject({ isQuote: true, quoted: undefined });
-  raw.quoted_status_result = { result: rawPost({ id: "2", at: 1, text: "Quoted" }) };
+  editable(raw).quoted_status_result = { result: rawPost({ id: "2", at: 1, text: "Quoted" }) };
   expect(parsePost(raw)).toMatchObject({ isQuote: true, quoted: { text: "Quoted" } });
 });
 

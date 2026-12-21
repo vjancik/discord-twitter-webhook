@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { buildCard, cardText } from "../src/discord/card.ts";
 import { parsePost } from "../src/x/post.ts";
-import { sample, sampleNews, post } from "./helpers.ts";
+import { cardGalleries, cardTexts, sample, sampleNews, post } from "./helpers.ts";
 
 const item = (kind: "photo" | "video", url: string, smaller: string[] = []) => ({
   kind,
@@ -36,9 +36,9 @@ test("a post with only media has no text component, and no media means no galler
 
 test("a quote without a comment, and underscores in handles", () => {
   const card = buildCard(post({ handle: "Sample_Account", text: "", quoted: post({ text: "Quoted" }) }));
-  const [text, footer] = card.components[0]!.components as { content: string }[];
-  expect(text!.content).toBe("> **@Sample**\n> Quoted");
-  expect(footer!.content).toStartWith("-# **@Sample\\_Account** · <t:");
+  const [text, footer] = cardTexts(card);
+  expect(text).toBe("> **@Sample**\n> Quoted");
+  expect(footer).toStartWith("-# **@Sample\\_Account** · <t:");
 });
 
 test("Markdown is escaped, but not in links", () => {
@@ -56,10 +56,11 @@ test("quotes and reposts", () => {
       repostOf: post({ handle: "Other", text: "Original", media: [photo(1)], url: "https://x.com/o/1" }),
     }),
   );
-  const [text, gallery, footer] = card.components[0]!.components as any[];
-  expect(text.content).toBe("### Original");
-  expect(gallery.items).toHaveLength(1);
-  expect(footer.content).toBe("-# **@Sample** reposted **@Other** · <t:5:R> · *[View on X](https://x.com/o/1)*");
+  expect(card.components[0]!.components.map((c) => c.type)).toEqual([10, 12, 10]);
+  const [text, footer] = cardTexts(card);
+  expect(text).toBe("### Original");
+  expect(cardGalleries(card)).toEqual([[photo(1).url]]);
+  expect(footer).toBe("-# **@Sample** reposted **@Other** · <t:5:R> · *[View on X](https://x.com/o/1)*");
 });
 
 test("stays within Discord's limits", () => {
@@ -67,47 +68,51 @@ test("stays within Discord's limits", () => {
   const card = buildCard(
     post({ text: long, media: Array.from({ length: 12 }, (_, i) => photo(i)), quoted: post({ text: long }) }),
   );
-  const parts = card.components[0]!.components as any[];
-  const texts = parts.filter((c) => c.type === 10).map((c) => c.content as string);
+  const texts = cardTexts(card);
   expect(texts.join("").length).toBeLessThanOrEqual(4_000);
   expect(texts[0]!.isWellFormed()).toBe(true);
-  expect(parts.filter((c) => c.type === 12).map((c) => c.items.length)).toEqual([10, 2]);
+  expect(cardGalleries(card).map((urls) => urls.length)).toEqual([10, 2]);
 });
 
 test("failed media: retries, smaller sizes and links", () => {
   const video = (n: number) => item("video", `https://x.test/${n}.mp4`, [`https://x.test/${n}-720.mp4`]);
   const media = [video(1), photo(1), video(2), video(3), video(4)];
   const parts = (attempts: number[]) => {
-    const components = buildCard(post({ media }), 1, attempts).components[0]!.components as any[];
+    const card = buildCard(post({ media }), 1, attempts);
     return {
-      urls: components.flatMap((c) => c.items ?? []).map((i) => i.media.url.replace("https://x.test/", "")),
-      links: components
-        .filter((c) => c.type === 10)
-        .slice(1, -1)
-        .map((c) => c.content),
+      types: card.components[0]!.components.map((c) => c.type),
+      urls: cardGalleries(card)
+        .flat()
+        .map((url) => url.replace("https://x.test/", "")),
+      links: cardTexts(card).slice(1, -1),
     };
   };
-  expect(parts([1, 1, 0, 0, 0])).toEqual({ urls: ["1.mp4?r=1", "1.jpg?r=1", "2.mp4", "3.mp4", "4.mp4"], links: [] });
+  expect(parts([1, 1, 0, 0, 0])).toEqual({
+    urls: ["1.mp4?r=1", "1.jpg?r=1", "2.mp4", "3.mp4", "4.mp4"],
+    links: [],
+    types: [10, 12, 10],
+  });
   expect(parts([0, 0, 2, 3, 2])).toEqual({
+    types: [10, 12, 10, 10],
     urls: ["1.mp4", "1.jpg", "2-720.mp4", "4-720.mp4"],
     links: [
       "[Video #2 in full resolution](https://x.test/2.mp4), [Video #3](https://x.test/3.mp4), " +
         "[Video #4 in full resolution](https://x.test/4.mp4)",
     ],
   });
-  expect(parts([3, 2, 3, 3, 3])).toMatchObject({ urls: [] }); // No empty gallery, which Discord would reject
+  expect(parts([3, 2, 3, 3, 3])).toMatchObject({ types: [10, 10, 10] }); // No empty gallery, which Discord would reject
   expect(parts([0, 2, 0, 0, 0]).links).toEqual(["[Photo #1](https://x.test/1.jpg)"]);
 });
 
 test("links to failed media count towards the text limit", () => {
   const media = Array.from({ length: 4 }, (_, i) => item("video", `https://x.test/${"a".repeat(150)}${i}.mp4`));
-  const parts = buildCard(post({ text: "x".repeat(9_000), media }), 1, [2, 2, 2, 2]).components[0]!.components as any[];
-  expect(parts.map((c) => c.content ?? "").join("").length).toBeLessThanOrEqual(4_000);
+  const texts = cardTexts(buildCard(post({ text: "x".repeat(9_000), media }), 1, [2, 2, 2, 2]));
+  expect(texts).toHaveLength(3);
+  expect(texts.join("").length).toBeLessThanOrEqual(4_000);
 });
 
 test("every saved post makes a card", () => {
   for (const raw of [...sample, ...sampleNews]) {
-    const texts = (buildCard(parsePost(raw)).components[0]!.components as any[]).filter((c) => c.type === 10);
-    expect(texts.at(-1).content).toStartWith("-# **@");
+    expect(cardTexts(buildCard(parsePost(raw))).at(-1)).toStartWith("-# **@");
   }
 });

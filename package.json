@@ -9,7 +9,7 @@
     "test": "bun test",
     "test:watch": "bun test --watch",
     "typecheck": "bun check",
-    "lint": "bun lint src test",
+    "lint": "bun lint --max-warnings 0 src test",
     "format": "bun fmt --print-width=120 src test/*.ts",
     "check": "bun check && bun run lint && bun test",
     "docker:up": "mkdir -p data && docker compose up --build --detach",

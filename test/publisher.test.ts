@@ -1,9 +1,10 @@
 import { expect, spyOn, test } from "bun:test";
+import type { Card } from "../src/discord/card.ts";
 import { MessageRejectedError, WebhookUnavailableError } from "../src/discord/webhook.ts";
 import { Publisher } from "../src/publisher.ts";
 import { Store } from "../src/store.ts";
 import { parsePost } from "../src/x/post.ts";
-import { sampleNews, rawPost, target, testLogger } from "./helpers.ts";
+import { cardTexts, sampleNews, rawPost, target, testLogger } from "./helpers.ts";
 
 const targets = [target({ accent_color: 1 }), target({ handle: "SampleNews", accent_color: 2 })];
 
@@ -16,12 +17,12 @@ function setup(answer: (text: string) => Error | void = () => {}) {
   const sent: [string, number][] = [];
   const { log, lines } = testLogger();
   const webhook = {
-    async send(payload: any) {
-      const card = payload.components[0];
-      const id = card.components[0].content.match(/Post (\d+)/)[1];
+    async send(payload: object) {
+      const card = payload as Card;
+      const id = cardTexts(card)[0]!.match(/Post (\d+)/)![1]!;
       const error = answer(id);
       if (error) throw error;
-      sent.push([id, card.accent_color]);
+      sent.push([id, card.components[0]!.accent_color!]);
       return `m${id}`;
     },
   };

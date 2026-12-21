@@ -11,6 +11,10 @@ const MAX_TEXT = 4_000;
 const MAX_QUOTE = 1_000;
 const MAX_GALLERY_ITEMS = 10;
 
+export type CardPart =
+  { type: typeof TEXT; content: string } | { type: typeof GALLERY; items: { media: { url: string } }[] };
+export type Card = ReturnType<typeof buildCard>;
+
 const escapeMarkdown = (s: string) =>
   s
     .split(/(https?:\/\/\S+)/)
@@ -76,10 +80,17 @@ export function buildCard(post: Post, accentColor?: number, attempts: number[] =
     const url = mediaAddresses(item)[attempts[i] ?? 0];
     return url ? [{ media: { url } }] : [];
   });
-  const galleries = [];
+  const galleries: CardPart[] = [];
   for (let i = 0; i < items.length; i += MAX_GALLERY_ITEMS) {
     galleries.push({ type: GALLERY, items: items.slice(i, i + MAX_GALLERY_ITEMS) });
   }
+  const components: CardPart[] = [
+    // Discord rejects empty text
+    ...(text ? [{ type: TEXT, content: text } as const] : []),
+    ...galleries,
+    ...(links ? [{ type: TEXT, content: links } as const] : []),
+    { type: TEXT, content: footer },
+  ];
   return {
     flags: COMPONENTS_V2,
     allowed_mentions: { parse: [] },
@@ -87,13 +98,7 @@ export function buildCard(post: Post, accentColor?: number, attempts: number[] =
       {
         type: CONTAINER,
         ...(accentColor !== undefined && { accent_color: accentColor }),
-        components: [
-          // Discord rejects empty text
-          ...(text ? [{ type: TEXT, content: text }] : []),
-          ...galleries,
-          ...(links ? [{ type: TEXT, content: links }] : []),
-          { type: TEXT, content: footer },
-        ],
+        components,
       },
     ],
   };
