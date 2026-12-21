@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { DiscordWebhook, MessageRejectedError, WebhookUnavailableError } from "../src/discord/webhook.ts";
+import {
+  DiscordWebhook,
+  MessageGoneError,
+  MessageRejectedError,
+  WebhookUnavailableError,
+} from "../src/discord/webhook.ts";
 import { testClock, testLogger } from "./helpers.ts";
 
 const URL_ = "https://discord.com/api/webhooks/123/secret-token";
@@ -119,4 +124,10 @@ test("shutting down stops the wait", async () => {
   const { webhook, requests } = setup(() => ok(), AbortSignal.abort());
   await expect(webhook.send({})).rejects.toThrow();
   expect(requests).toHaveLength(0);
+});
+
+test("a deleted message is told apart from a deleted webhook", async () => {
+  const notFound = (code: number) => setup(() => Response.json({ message: "Unknown", code }, { status: 404 })).webhook;
+  await expect(notFound(10008).edit("1", {})).rejects.toBeInstanceOf(MessageGoneError);
+  await expect(notFound(10015).edit("1", {})).rejects.toBeInstanceOf(WebhookUnavailableError);
 });

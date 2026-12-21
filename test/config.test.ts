@@ -6,8 +6,16 @@ const WEBHOOK = "https://discord.com/api/webhooks/123/secret-token";
 test("environment defaults, with empty values treated as unset", () => {
   const env = parseEnv({ DISCORD_WEBHOOK_URL: WEBHOOK, CATCHUP_INTERVAL: "", DISCORD_LOG_WEBHOOK_URL: " " });
   expect(env).toMatchObject({ POLL_INTERVAL: 300_000, SANITY_CHECK_INTERVAL: 3_600_000, LOG_LEVEL: "info" });
+  expect(env.WORKAROUND_EMPTY_NOTIFICATIONS).toBe(false);
   expect(env.CATCHUP_INTERVAL).toBeUndefined();
   expect(env.DISCORD_LOG_WEBHOOK_URL).toBeUndefined();
+});
+
+test("the workaround for empty notifications can be turned on and off", () => {
+  const parse = (value: string) => parseEnv({ DISCORD_WEBHOOK_URL: WEBHOOK, WORKAROUND_EMPTY_NOTIFICATIONS: value });
+  expect(parse("true").WORKAROUND_EMPTY_NOTIFICATIONS).toBe(true);
+  expect(parse("false").WORKAROUND_EMPTY_NOTIFICATIONS).toBe(false);
+  expect(() => parse("maybe")).toThrow("WORKAROUND_EMPTY_NOTIFICATIONS");
 });
 
 test("environment errors name the setting but don't reveal the webhook", () => {

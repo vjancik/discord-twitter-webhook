@@ -40,6 +40,7 @@ async function main(): Promise<void> {
     store,
     webhook,
     mediaCheck: new MediaCheck({ webhook, signal }),
+    workaroundEmptyNotifications: env.WORKAROUND_EMPTY_NOTIFICATIONS,
     log,
     signal,
   });

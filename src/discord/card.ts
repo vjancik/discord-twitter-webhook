@@ -2,12 +2,14 @@ import { mediaAddresses, type Media, type Post } from "../x/post.ts";
 
 /** The agreed layout. See docs/discord-message-format.md */
 
+const SUPPRESS_EMBEDS = 1 << 2;
 const COMPONENTS_V2 = 1 << 15;
 const CONTAINER = 17;
 const TEXT = 10;
 const GALLERY = 12;
 
 const MAX_TEXT = 4_000;
+const MAX_PLAIN_TEXT = 2_000;
 const MAX_QUOTE = 1_000;
 const MAX_GALLERY_ITEMS = 10;
 
@@ -103,3 +105,20 @@ export function buildCard(post: Post, accentColor?: number, attempts: number[] =
     ],
   };
 }
+
+/**
+ * The post as a plain message, only there to give the notification some text. `draftToCard` then replaces it.
+ * Markdown is not escaped, since the backslashes could show up in the notification.
+ */
+export function buildDraft(post: Post) {
+  const { text } = post.repostOf ?? post;
+  return {
+    content: truncate(text, MAX_PLAIN_TEXT) || `New post from @${post.handle}`,
+    // Link previews arrive late, and could end up on the finished card
+    flags: SUPPRESS_EMBEDS,
+    allowed_mentions: { parse: [] },
+  };
+}
+
+/** The edit that turns a draft into this card. Discord only accepts it if the plain text is cleared as well. */
+export const draftToCard = (card: Card) => ({ ...card, content: null, embeds: [] });

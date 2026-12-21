@@ -78,6 +78,8 @@ const envSchema = z.object({
   POLL_INTERVAL: duration(MINUTE).prefault("5m"),
   CATCHUP_INTERVAL: duration(MINUTE).optional(),
   SANITY_CHECK_INTERVAL: duration(MINUTE).prefault("1h"),
+  /** Temporary, until Discord fixes https://github.com/discord/discord-api-docs/issues/7854 */
+  WORKAROUND_EMPTY_NOTIFICATIONS: z.stringbool().default(false),
   LOG_LEVEL: z.enum(["trace", "debug", "info", "warn", "error", "fatal"]).default("info"),
   CONFIG_PATH: z.string().default("config.yaml"),
   DATABASE_PATH: z.string().default("data/bot.sqlite"),

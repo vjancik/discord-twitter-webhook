@@ -6,6 +6,11 @@ export class MessageRejectedError extends Error {
   override name = "MessageRejectedError";
 }
 
+/** The message to edit was deleted. */
+export class MessageGoneError extends MessageRejectedError {
+  override name = "MessageGoneError";
+}
+
 /** Nothing can be sent for now: Discord is unreachable, or the webhook was deleted. */
 export class WebhookUnavailableError extends Error {
   override name = "WebhookUnavailableError";
@@ -24,6 +29,8 @@ type Options = {
 
 const ATTEMPTS = 5;
 const TIMEOUT = 30_000;
+/** Discord's own code, which tells a deleted message from a deleted webhook. Both are a 404 */
+const UNKNOWN_MESSAGE = 10008;
 
 export class DiscordWebhook {
   #url: string;
@@ -92,6 +99,9 @@ export class DiscordWebhook {
         if (response.ok) return text;
 
         problem = `Discord answered ${response.status}: ${text.slice(0, 500)}`;
+        if ((parseJson(text) as { code?: number } | undefined)?.code === UNKNOWN_MESSAGE) {
+          throw new MessageGoneError(problem);
+        }
         if ([401, 403, 404].includes(response.status)) throw new WebhookUnavailableError(problem);
         if (response.status < 500) throw new MessageRejectedError(problem);
       } catch (error) {

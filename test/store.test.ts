@@ -55,3 +55,14 @@ test("user IDs", () => {
   store.saveUserId("Sample", "7");
   expect(store.userId("sample")).toBe("7");
 });
+
+test("a draft stays with its post until that is posted", () => {
+  const store = new Store(":memory:");
+  store.save("a", [row("1", 1), row("2", 2)]);
+  store.saveDraft("1", "message");
+  store.markRejected("1", "bad");
+  expect(store.pending(["a"]).map((p) => p.draftId)).toEqual(["message", undefined]);
+  store.markPosted("1", "message");
+  store.saveDraft("2", "other");
+  expect(store.pending(["a"]).map((p) => p.draftId)).toEqual(["other"]);
+});

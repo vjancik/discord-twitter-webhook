@@ -49,6 +49,25 @@ The side colour is set per account with `accent_color`.
 - Webhooks must add `?with_components=true` to the URL, or the components are ignored.
 - `allowed_mentions` stops text in a post from pinging anyone.
 
+## Temporary workaround: notifications without text
+
+Discord leaves the text out of notifications about Components V2 messages, and rejects `content` next to the card, so there is no way to supply it. This is a [Discord bug](https://github.com/discord/discord-api-docs/issues/7854) with a fix planned, but no date. Remove the workaround once it is fixed.
+
+`WORKAROUND_EMPTY_NOTIFICATIONS=true` turns it on. It is off by default, since it doubles the requests for sending:
+
+1. **Send the post's text** as `content`, cut at 2,000 characters, with `flags: 4` to suppress link previews. A post without text says `New post from @Handle`.
+2. **Save the message ID** in the `drafts` table.
+3. **Edit the message** into the card above, with `content: null` and `embeds: []` added. Discord rejects the edit if the old text isn't cleared.
+
+Tested in Discord on 2026-12-21: the Windows notification keeps the text after the edit.
+
+| Problem | Result |
+|---|---|
+| The plain text is rejected | The card is sent directly |
+| Discord is unavailable, or the bot stops, before the edit | The same message is edited on the next poll or start, before later posts are sent |
+| The edit is rejected five times | The post is set aside, and its plain text stays in the channel |
+| Someone deleted the plain message | The card is sent as a new message |
+
 ## Field sources (Rettiwt-API)
 
 | Part | Field |

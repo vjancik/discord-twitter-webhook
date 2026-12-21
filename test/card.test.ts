@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { buildCard, cardText } from "../src/discord/card.ts";
+import { buildCard, buildDraft, cardText } from "../src/discord/card.ts";
 import { parsePost } from "../src/x/post.ts";
 import { cardGalleries, cardTexts, sample, sampleNews, post } from "./helpers.ts";
 
@@ -115,4 +115,11 @@ test("every saved post makes a card", () => {
   for (const raw of [...sample, ...sampleNews]) {
     expect(cardTexts(buildCard(parsePost(raw))).at(-1)).toStartWith("-# **@");
   }
+});
+
+test("the draft is the plain text, and never empty or too long", () => {
+  expect(buildDraft(post({ text: "50% *off*" }))).toMatchObject({ content: "50% *off*", flags: 4 });
+  expect(buildDraft(post({ text: "", handle: "Sample" })).content).toBe("New post from @Sample");
+  expect(buildDraft(post({ text: "x".repeat(9_000) })).content).toHaveLength(2_000);
+  expect(buildDraft(post({ text: "RT", repostOf: post({ text: "Original" }) })).content).toBe("Original");
 });

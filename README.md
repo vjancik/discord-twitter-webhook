@@ -32,6 +32,12 @@ The container runs as user 1000. If your user has another ID, set `PUID` and `PG
 
 If the bot is killed between Discord accepting a post and the bot recording it, that post is sent twice.
 
+## Known issue: notifications without text
+
+Discord notifications about card messages arrive without any text. This is [a bug in Discord](https://github.com/discord/discord-api-docs/issues/7854). A fix is planned, but has no date.
+
+Until then, `WORKAROUND_EMPTY_NOTIFICATIONS=true` sends each post as plain text and immediately edits it into a card, so that the notification has text. It is off by default, because it takes two requests to Discord per post and the plain text can be visible for a moment. If the edit fails, the text stays and the edit is tried again on the next poll.
+
 ## Database
 
 `data/bot.sqlite` holds every fetched post as X returned it (about 6 KB each). Useful columns in `posts`:
@@ -42,6 +48,8 @@ If the bot is killed between Discord accepting a post and the bot recording it, 
 | `skip_reason` | Why it wasn't sent, or empty |
 | `posted` | How often it was sent |
 | `attempts`, `last_error` | Rejections by Discord |
+
+The `drafts` table lists messages that are still plain text and have to become cards. It is normally empty.
 
 To send a post again, on the next poll:
 

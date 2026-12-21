@@ -5,7 +5,13 @@ import type { SkipReason } from "./select.ts";
 import type { Post, RawPost } from "./x/post.ts";
 
 export type NewPost = { raw: RawPost; post: Post; skip?: SkipReason };
-export type PendingPost = { id: string; target: string; raw: RawPost };
+export type PendingPost = {
+  id: string;
+  target: string;
+  raw: RawPost;
+  /** The Discord message that already shows this post as plain text, and still has to become a card */
+  draftId?: string;
+};
 
 /** A post Discord rejects this many times is set aside, so it can't hold up the rest. */
 export const MAX_ATTEMPTS = 5;
@@ -28,6 +34,12 @@ CREATE TABLE IF NOT EXISTS posts (
   message_id  TEXT,                       -- Discord message
   attempts    INTEGER NOT NULL DEFAULT 0, -- times Discord rejected it
   last_error  TEXT
+) STRICT;
+
+-- Posts that are in Discord as plain text, but not yet as a card. Only used with WORKAROUND_EMPTY_NOTIFICATIONS
+CREATE TABLE IF NOT EXISTS drafts (
+  post_id    TEXT PRIMARY KEY,
+  message_id TEXT NOT NULL
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS posts_by_target ON posts (target, created_at);
@@ -106,20 +118,29 @@ export class Store {
   /** Posts still to be sent for these targets, oldest first. */
   pending(handles: string[]): PendingPost[] {
     return this.#db
-      .query<{ id: string; target: string; raw: string }, [string, number]>(
-        `SELECT id, target, raw FROM posts
+      .query<{ id: string; target: string; raw: string; draftId: string | null }, [string, number]>(
+        `SELECT id, target, raw, drafts.message_id AS draftId
+         FROM posts LEFT JOIN drafts ON drafts.post_id = posts.id
          WHERE posted = 0 AND skip_reason IS NULL
            AND target IN (SELECT value FROM json_each(?)) AND attempts < ?
          ORDER BY created_at, length(id), id`,
       )
       .all(JSON.stringify(handles.map(key)), MAX_ATTEMPTS)
-      .map((row) => ({ ...row, raw: JSON.parse(row.raw) as RawPost }));
+      .map((row) => ({ ...row, raw: JSON.parse(row.raw) as RawPost, draftId: row.draftId ?? undefined }));
+  }
+
+  /** Remembers the plain message of a post that still has to become a card. */
+  saveDraft(id: string, messageId: string): void {
+    this.#db.query("INSERT OR REPLACE INTO drafts (post_id, message_id) VALUES (?, ?)").run(id, messageId);
   }
 
   markPosted(id: string, messageId: string): void {
-    this.#db
-      .query("UPDATE posts SET posted = posted + 1, posted_at = ?, message_id = ?, last_error = NULL WHERE id = ?")
-      .run(this.#seconds(), messageId, id);
+    this.#db.transaction(() => {
+      this.#db
+        .query("UPDATE posts SET posted = posted + 1, posted_at = ?, message_id = ?, last_error = NULL WHERE id = ?")
+        .run(this.#seconds(), messageId, id);
+      this.#db.query("DELETE FROM drafts WHERE post_id = ?").run(id);
+    })();
   }
 
   /** Records a rejection and returns how many there have been. */
