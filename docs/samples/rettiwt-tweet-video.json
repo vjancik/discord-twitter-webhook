@@ -1,0 +1,44 @@
+{
+  "bookmarkCount": 552,
+  "conversationId": "2000000000000007000",
+  "createdAt": "2026-09-10T15:40:26.000Z",
+  "entities": {
+    "hashtags": [],
+    "mentionedUsers": [],
+    "urls": []
+  },
+  "fullText": "Introducing the new results page.\n\nLive updates for thousands of events, from local meetups to world finals. https://t.co/xkRLeaXDwt",
+  "id": "2000000000000007000",
+  "lang": "en",
+  "likeCount": 379,
+  "media": [
+    {
+      "id": "2000000000000006000",
+      "thumbnailUrl": "https://pbs.twimg.com/amplify_video_thumb/2000000000000006000/img/96SpmBExAzWfv6PW.jpg",
+      "type": "VIDEO",
+      "url": "https://video.twimg.com/amplify_video/2000000000000006000/vid/avc1/1920x1080/caBVLTNn2b9JB3vj.mp4?tag=29"
+    }
+  ],
+  "quoteCount": 293,
+  "replyCount": 202,
+  "retweetCount": 391,
+  "tweetBy": {
+    "createdAt": "2020-01-01T00:00:00.000Z",
+    "followersCount": 278,
+    "followingsCount": 940,
+    "fullName": "Sample",
+    "id": "1000000000000000001",
+    "isVerified": false,
+    "likeCount": 259,
+    "location": "Example City",
+    "pinnedTweets": [
+      "2000000000000007000"
+    ],
+    "profileBanner": "https://pbs.twimg.com/profile_banners/1000000000000000001/1700000000",
+    "profileImage": "https://pbs.twimg.com/profile_images/2000000000000005000/Ma5GRQap_normal.jpg",
+    "statusesCount": 724,
+    "userName": "Sample"
+  },
+  "url": "https://x.com/Sample/status/2000000000000007000",
+  "viewCount": 4474
+}

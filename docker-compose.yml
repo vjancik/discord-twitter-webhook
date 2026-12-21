@@ -1,0 +1,23 @@
+services:
+  bot:
+    build: .
+    env_file: .env
+    environment:
+      # Where the config file is inside the container. CONFIG_PATH in .env is its place on the host
+      CONFIG_PATH: config.yaml
+    # Runs as the user that owns ./data on the host. Set PUID and PGID in .env if that isn't 1000
+    user: "${PUID:-1000}:${PGID:-1000}"
+    init: true
+    restart: unless-stopped
+    # Time to finish a message that is being sent
+    stop_grace_period: 40s
+    volumes:
+      # The folder rather than the file: SQLite keeps extra files next to the database
+      - ./data:/usr/src/app/data
+      - type: bind
+        source: ${CONFIG_PATH:-config.yaml}
+        target: /usr/src/app/config.yaml
+        read_only: true
+        bind:
+          # Report a missing file instead of creating a folder with its name
+          create_host_path: false

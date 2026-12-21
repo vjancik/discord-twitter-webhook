@@ -1,0 +1,48 @@
+{
+  "bookmarkCount": 41,
+  "conversationId": "2000000000000050000",
+  "createdAt": "2026-09-15T16:07:26.000Z",
+  "entities": {
+    "hashtags": [],
+    "mentionedUsers": [],
+    "urls": []
+  },
+  "fullText": "The city library reopens on Monday after two years of repairs, with longer opening hours and a new reading room https://t.co/U9DyUzNVZX",
+  "id": "2000000000000050000",
+  "lang": "en",
+  "likeCount": 419,
+  "media": [
+    {
+      "id": "2000000000000029000",
+      "type": "PHOTO",
+      "url": "https://pbs.twimg.com/media/5SNESuHpTsdjRz3.jpg"
+    },
+    {
+      "id": "2000000000000030000",
+      "type": "PHOTO",
+      "url": "https://pbs.twimg.com/media/Jdvm3Rhpv4y9SQe.jpg"
+    }
+  ],
+  "quoteCount": 27,
+  "replyCount": 118,
+  "retweetCount": 41,
+  "tweetBy": {
+    "createdAt": "2020-01-01T00:00:00.000Z",
+    "followersCount": 278,
+    "followingsCount": 940,
+    "fullName": "Sample",
+    "id": "1000000000000000001",
+    "isVerified": false,
+    "likeCount": 259,
+    "location": "Example City",
+    "pinnedTweets": [
+      "2000000000000007000"
+    ],
+    "profileBanner": "https://pbs.twimg.com/profile_banners/1000000000000000001/1700000000",
+    "profileImage": "https://pbs.twimg.com/profile_images/2000000000000005000/Ma5GRQap_normal.jpg",
+    "statusesCount": 724,
+    "userName": "Sample"
+  },
+  "url": "https://x.com/Sample/status/2000000000000050000",
+  "viewCount": 3861
+}

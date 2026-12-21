@@ -1,0 +1,32 @@
+# Which X accounts to repost. Copy this file to config.yaml and edit it there.
+# Restart the bot after changing it.
+#
+# Every option except `handle` can be left out. The values shown for the first account are the
+# defaults, apart from accent_color, which is unset by default.
+
+targets:
+  - handle: ExampleAccount
+    accent_color: "#1d9bf0" # Side colour of the card
+    # poll_interval: 5m     # Overrides POLL_INTERVAL. Accounts with the same interval are posted together
+
+    include_replies: false # Replies to other accounts
+    include_thread_replies: false # Replies to its own posts. Some accounts put their links here
+    include_quotes: true # Posts that quote another post
+    include_reposts: false
+
+    # Changing keywords only affects posts that haven't been fetched yet.
+    keywords:
+      include: [] # Only send posts matching at least one of these. Empty sends everything
+      exclude: [] # Never send posts matching any of these
+      # Plain text is case sensitive and matches anywhere. For other rules, use the long form:
+      #   - RELEASE
+      #   - { text: "new video", case_sensitive: false, match: start } # match: anywhere | start
+
+  - handle: AnotherAccount
+    accent_color: "#ffad1f"
+    poll_interval: 1h30m
+    keywords:
+      include:
+        - RELEASE
+        - { text: "new video", case_sensitive: false, match: start }
+      exclude: ["giveaway"]
