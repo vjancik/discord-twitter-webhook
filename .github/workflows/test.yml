@@ -18,4 +18,4 @@ jobs:
         with:
           bun-version: 1.5.x # Same as the Dockerfile
       - run: bun install --frozen-lockfile
-      - run: bun test
+      - run: bun run check # Types, lint and tests
