@@ -1,0 +1,4 @@
+[fmt]
+printWidth = 120
+# Notes are laid out by hand, and samples are kept as X or Rettiwt returned them
+ignorePatterns = ["*.md", "/docs/samples/", "/test/fixtures/"]

@@ -56,6 +56,8 @@ bun run check    # types, lint and tests
 bun run format
 ```
 
+`bun install` turns on a pre-commit hook that formats the staged files and runs `bun run check`. To skip it once, use `git commit --no-verify`.
+
 Tests need neither X nor Discord. `test/fixtures` holds pages in the exact format X returns, with made-up names, text, IDs and links.
 
 | File | Role |

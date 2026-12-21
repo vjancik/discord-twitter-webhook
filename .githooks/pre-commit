@@ -1,0 +1,9 @@
+#!/bin/sh
+# Formats the staged files, then checks types, lint and tests. To skip it once: git commit --no-verify
+set -e
+
+# Editors started from the desktop may not have Bun in their PATH
+command -v bun >/dev/null || PATH="$HOME/.bun/bin:$PATH"
+
+bun fmt --staged
+bun run check
