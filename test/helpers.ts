@@ -41,6 +41,7 @@ type EditableRawPost = {
   rest_id: string;
   legacy: Record<string, unknown>;
   core: { user_results: { result: { rest_id: string; legacy: Record<string, unknown> } } };
+  card?: unknown;
   note_tweet?: unknown;
   quoted_status_result?: unknown;
 };

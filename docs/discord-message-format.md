@@ -7,7 +7,7 @@
 A Components V2 card, sent under the bot's own name and avatar:
 
 1. **Text**: the first paragraph as a `###` heading, later paragraphs as normal text. Left out if the post is only media
-2. **Media gallery** with photos and playable video. Left out if the post has no media
+2. **Media gallery** with photos and playable video. A post with no media of its own shows the image of its link preview instead, if there is one. Otherwise the gallery is left out
 3. **Links** to media that [didn't load](#when-media-doesnt-load). Usually absent
 4. **Footer** in small text: `@Handle` in bold, relative time, then an italic link to the post
 
@@ -56,6 +56,7 @@ The side colour is set per account with `accent_color`.
 | Handle | `tweetBy.userName` |
 | Text | `fullText`, cleaned as below |
 | Media | `media[].url`. For video this is an MP4 link, which Discord plays inline |
+| Link preview image | Not in Rettiwt's model. `raw.card.legacy.binding_values`, key `photo_image_full_size_original` |
 | Time | `createdAt`, converted to Unix **seconds** |
 | Link | `url` |
 
@@ -79,6 +80,7 @@ Discord fetches media itself, after accepting the message. That can fail for a w
 
 1. **Same file, three more times**, after 1, 3 and 5 seconds. Each try uses a new address, so that Discord fetches the file again:
    - Videos: `r=1`, `r=2` and `r=3` added to the address. X ignores this
+   - Link preview images: `name=large`, `medium` and `2048x2048_2_exp` instead of `orig`
    - Photos: `…/media/ID?format=jpg&name=large`, then `medium` and `orig`. X's photo server answers 404 to unknown parameters such as `r`
 2. **Smaller sizes** (videos only), from the largest down, one try each.
 3. **A link instead.** The item is removed from the gallery.

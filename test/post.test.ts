@@ -75,3 +75,26 @@ test("media addresses", () => {
   expect(retries).toEqual([`${url}&r=1`, `${url}&r=2`, `${url}&r=3`]);
   expect(smaller.map((u) => u.match(/\/(\d+x\d+)\//)?.[1])).toEqual(["1280x720", "640x360", "480x270"]);
 });
+
+test("the image of a link preview is used when a post has no media of its own", () => {
+  const raw = sampleNews.find((r) => editable(r).card)!;
+  const { media, text } = parsePost(raw);
+  const base = media[0]!.url.replace(/orig$/, "");
+  expect(base).toStartWith("https://pbs.twimg.com/card_img/");
+  expect(media).toEqual([
+    {
+      kind: "photo",
+      url: `${base}orig`,
+      retries: [`${base}large`, `${base}medium`, `${base}2048x2048_2_exp`],
+      smaller: [],
+    },
+  ]);
+  expect(text).toMatch(/https:\/\/t\.co\/\w+$/); // The link stays
+
+  const both = withMedia(structuredClone(raw), "https://t.co/media");
+  expect(parsePost(both).media.map((m) => m.url)).toEqual(["https://pbs.twimg.com/a.jpg"]);
+
+  const noImage = structuredClone(raw);
+  editable(noImage).card = { legacy: { binding_values: [{ key: "title", value: {} }] } };
+  expect(parsePost(noImage).media).toEqual([]);
+});
