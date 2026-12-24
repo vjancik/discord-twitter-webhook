@@ -1,4 +1,4 @@
-# Which X accounts to repost. Copy this file to config.yaml and edit it there.
+# Which accounts to repost. Copy this file to config.yaml and edit it there.
 # Restart the bot after changing it.
 #
 # Every option except `handle` can be left out. The values shown for the first account are the
@@ -6,13 +6,22 @@
 
 targets:
   - handle: ExampleAccount
+    source: twitter # twitter (or x) | facebook
     accent_color: "#1d9bf0" # Side colour of the card
     # poll_interval: 5m     # Overrides POLL_INTERVAL. Accounts with the same interval are posted together
+    # webhook_url: https://discord.com/api/webhooks/... # Overrides DISCORD_WEBHOOK_URL. Keep it secret
 
-    include_replies: false # Replies to other accounts
-    include_thread_replies: false # Replies to its own posts. Some accounts put their links here
-    include_quotes: true # Posts that quote another post
-    include_reposts: false
+    # How photos and videos get into Discord:
+    #   link    Discord loads them from the source. The default for X
+    #   upload  The bot downloads and attaches them, or links them if that fails. The default for
+    #           Facebook, where links stop working after a few days
+    attachment_mode: link
+
+    # Everything is sent unless you turn it off here
+    include_replies: true # X only. Replies to other accounts
+    include_thread_replies: true # X only. Replies to its own posts. Some accounts put their links here
+    include_quotes: true # Posts that quote another post. On Facebook: shares with a comment
+    include_reposts: true # On Facebook: shares without a comment
 
     # Changing keywords only affects posts that haven't been fetched yet.
     keywords:
@@ -25,8 +34,19 @@ targets:
   - handle: AnotherAccount
     accent_color: "#ffad1f"
     poll_interval: 1h30m
+    include_replies: false
+    include_reposts: false
     keywords:
       include:
         - RELEASE
         - { text: "new video", case_sensitive: false, match: start }
       exclude: ["giveaway"]
+
+  # A public Facebook page or profile. The handle is the last part of its address:
+  # facebook.com/ExamplePage. For an address with profile.php?id=..., use the number.
+  # include_replies and include_thread_replies don't exist here and are reported as a mistake.
+  - handle: ExamplePage
+    source: facebook
+    accent_color: "#1877f2"
+    poll_interval: 1h # Each check loads about 1 MB, so don't check more often than you need
+    attachment_mode: upload

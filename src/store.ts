@@ -1,8 +1,8 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import type { Post, RawPost } from "./post.ts";
 import type { SkipReason } from "./select.ts";
-import type { Post, RawPost } from "./x/post.ts";
 
 export type NewPost = { raw: RawPost; post: Post; skip?: SkipReason };
 export type PendingPost = { id: string; target: string; raw: RawPost };
@@ -12,20 +12,20 @@ export const MAX_ATTEMPTS = 5;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS targets (
-  handle  TEXT PRIMARY KEY,   -- lower case, as in the config file
+  handle  TEXT PRIMARY KEY,   -- lower case, as in the config file; Facebook's start with "facebook:"
   user_id TEXT NOT NULL
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS posts (
-  id          TEXT PRIMARY KEY,
-  target      TEXT NOT NULL,              -- lower-case handle
-  created_at  INTEGER NOT NULL,           -- Unix seconds, on X
+  id          TEXT PRIMARY KEY,           -- Facebook's start with "facebook:"
+  target      TEXT NOT NULL,              -- same as targets.handle
+  created_at  INTEGER NOT NULL,           -- Unix seconds, at the source
   fetched_at  INTEGER NOT NULL,           -- Unix seconds
-  raw         TEXT NOT NULL,              -- the post as X returned it, JSON
+  raw         TEXT NOT NULL,              -- the post as the source returned it, JSON
   skip_reason TEXT,                       -- why it won't be sent; NULL if it should be
   posted      INTEGER NOT NULL DEFAULT 0, -- times sent to Discord; set to 0 to send it again
   posted_at   INTEGER,
-  message_id  TEXT,                       -- Discord message
+  message_id  TEXT,                       -- Discord message; several, separated by commas, if the post was split
   attempts    INTEGER NOT NULL DEFAULT 0, -- times Discord rejected it
   last_error  TEXT
 ) STRICT;

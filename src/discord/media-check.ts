@@ -1,6 +1,6 @@
 import type { Logger } from "../logger.ts";
+import { mediaAddresses, type Media } from "../post.ts";
 import { sleep as realSleep, type Sleep } from "../util.ts";
-import { mediaAddresses, type Media } from "../x/post.ts";
 import type { DiscordWebhook, MediaState } from "./webhook.ts";
 
 type Options = {

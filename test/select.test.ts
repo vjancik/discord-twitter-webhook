@@ -8,16 +8,21 @@ const keyword = (text: string, case_sensitive = true, match: "anywhere" | "start
   match,
 });
 
-test("post types follow the target's settings", () => {
+test("every kind of post is sent unless its option is turned off", () => {
+  const kinds = [
+    [post({ isQuote: true }), "include_quotes", "quote"],
+    [post({ reply: "other" }), "include_replies", "reply"],
+    [post({ reply: "thread" }), "include_thread_replies", "thread_reply"],
+    [post({ repostOf: post() }), "include_reposts", "repost"],
+  ] as const;
   expect(skipReason(post(), target())).toBeUndefined();
-  expect(skipReason(post({ isQuote: true }), target())).toBeUndefined();
-  expect(skipReason(post({ isQuote: true }), target({ include_quotes: false }))).toBe("quote");
-  expect(skipReason(post({ reply: "other" }), target({ include_thread_replies: true }))).toBe("reply");
-  expect(skipReason(post({ reply: "other" }), target({ include_replies: true }))).toBeUndefined();
-  expect(skipReason(post({ reply: "thread" }), target({ include_replies: true }))).toBe("thread_reply");
-  expect(skipReason(post({ reply: "thread" }), target({ include_thread_replies: true }))).toBeUndefined();
-  expect(skipReason(post({ repostOf: post() }), target())).toBe("repost");
-  expect(skipReason(post({ repostOf: post() }), target({ include_reposts: true }))).toBeUndefined();
+  for (const [kind, option, reason] of kinds) {
+    expect(skipReason(kind, target())).toBeUndefined();
+    expect(skipReason(kind, target({ [option]: false }))).toBe(reason);
+    for (const [, other] of kinds) {
+      if (other !== option) expect(skipReason(kind, target({ [other]: false }))).toBeUndefined();
+    }
+  }
 });
 
 test("keywords: case and position", () => {

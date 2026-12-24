@@ -1,10 +1,13 @@
+import { dirname, join } from "node:path";
 import { loadTargets, parseEnv } from "./config.ts";
 import { LogChannel } from "./discord/log-channel.ts";
 import { MediaCheck } from "./discord/media-check.ts";
 import { DiscordWebhook } from "./discord/webhook.ts";
+import { Downloads } from "./downloads.ts";
+import { FacebookSource } from "./facebook/client.ts";
 import { createLogger } from "./logger.ts";
 import { Poller } from "./poller.ts";
-import { Publisher } from "./publisher.ts";
+import { Publisher, type Channel } from "./publisher.ts";
 import { SanityCheck } from "./sanity.ts";
 import { every, groupByInterval, runCycle } from "./scheduler.ts";
 import { Store } from "./store.ts";
@@ -13,7 +16,10 @@ import { RettiwtSource } from "./x/client.ts";
 
 async function main(): Promise<void> {
   const env = parseEnv(process.env);
-  const targets = await loadTargets(env.CONFIG_PATH, env.POLL_INTERVAL);
+  const targets = await loadTargets(env.CONFIG_PATH, {
+    poll_interval: env.POLL_INTERVAL,
+    webhook_url: env.DISCORD_WEBHOOK_URL,
+  });
 
   const stop = new AbortController();
   const { signal } = stop;
@@ -29,17 +35,28 @@ async function main(): Promise<void> {
   const log = logChannel ? createLogger({ level: env.LOG_LEVEL, logChannel }) : consoleLog;
 
   const store = new Store(env.DATABASE_PATH);
+  const sources = { twitter: new RettiwtSource({ log, signal }), facebook: new FacebookSource({ log, signal }) };
   const poller = new Poller({
-    source: new RettiwtSource({ log, signal }),
+    sources,
     store,
     log,
     catchup: env.CATCHUP_INTERVAL,
   });
-  const webhook = new DiscordWebhook(env.DISCORD_WEBHOOK_URL, { log, signal });
+  const downloads = new Downloads({ folder: join(dirname(env.DATABASE_PATH), "tmp"), log, signal });
+  await downloads.clear();
+
+  // Targets with the same webhook share one client, because Discord's rate limit is per webhook
+  const channels = new Map(
+    targets.map(({ webhook_url }): [string, Channel] => {
+      const webhook = new DiscordWebhook(webhook_url, { log, signal });
+      return [webhook_url, { webhook, mediaCheck: new MediaCheck({ webhook, signal }) }];
+    }),
+  );
   const publisher = new Publisher({
     store,
-    webhook,
-    mediaCheck: new MediaCheck({ webhook, signal }),
+    sources,
+    channel: (url) => channels.get(url)!,
+    downloads,
     log,
     signal,
   });

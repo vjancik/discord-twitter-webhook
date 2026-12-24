@@ -1,7 +1,16 @@
 import { expect, test } from "bun:test";
-import { buildCard, cardText } from "../src/discord/card.ts";
+import { buildCards } from "../src/discord/card.ts";
+import type { Media, Post } from "../src/post.ts";
 import { parsePost } from "../src/x/post.ts";
 import { cardGalleries, cardTexts, sample, sampleNews, post } from "./helpers.ts";
+
+/** For posts that fit on one card */
+const buildCard = (post: Post, accentColor?: number, attempts?: number[]) => {
+  const cards = buildCards(post, { accentColor, attempts });
+  expect(cards).toHaveLength(1);
+  return cards[0];
+};
+const cardText = (post: Post) => cardTexts(buildCard(post))[0]!;
 
 const item = (kind: "photo" | "video", url: string, smaller: string[] = []) => ({
   kind,
@@ -63,15 +72,40 @@ test("quotes and reposts", () => {
   expect(footer).toBe("-# **@Sample** reposted **@Other** · <t:5:R> · *[View on X](https://x.com/o/1)*");
 });
 
-test("stays within Discord's limits", () => {
-  const long = "😀_".repeat(5_000);
-  const card = buildCard(
-    post({ text: long, media: Array.from({ length: 12 }, (_, i) => photo(i)), quoted: post({ text: long }) }),
-  );
-  const texts = cardTexts(card);
-  expect(texts.join("").length).toBeLessThanOrEqual(4_000);
-  expect(texts[0]!.isWellFormed()).toBe(true);
-  expect(cardGalleries(card).map((urls) => urls.length)).toEqual([10, 2]);
+test("a long post is split: media on the first card, the quote on the last, a footer on each", () => {
+  const long = "😀_ ".repeat(5_000);
+  const media = Array.from({ length: 12 }, (_, i) => photo(i));
+  const url = "https://x.com/Sample/status/1";
+  const cards = buildCards(post({ url, createdAt: 5, text: long, media, quoted: post({ text: long }) }));
+  expect(cards.length).toBeGreaterThan(5);
+  expect(cards.map((card) => cardGalleries(card).map((urls) => urls.length))).toEqual([
+    [10, 2],
+    ...cards.slice(1).map(() => []),
+  ]);
+  const footer = `-# **@Sample** · <t:5:R> · *[View on X](${url})*`;
+  for (const [i, card] of cards.entries()) {
+    const last = i === cards.length - 1;
+    const texts = cardTexts(card);
+    expect(texts.join("").length).toBeLessThanOrEqual(4_000);
+    expect(texts[0]!.isWellFormed()).toBe(true);
+    expect(texts[0]!.startsWith(i ? "…" : "### ")).toBe(true);
+    expect(texts[0]!.includes("> **@Sample**")).toBe(last);
+    expect(texts.at(-1)).toBe(last ? footer : `${footer} · *continues in next card*`);
+  }
+});
+
+test("Facebook: site name, wording, and links to the page because addresses expire", () => {
+  const original = post({ source: "facebook", handle: "a.b", name: "Ann_B", text: "Hi", url: "https://fb.test/2" });
+  const media: Media = { ...item("video", "https://cdn.test/v.mp4?oe=1", ["sd"]), page: "https://fb.test/reel/1/" };
+  const shared = post({ source: "facebook", createdAt: 5, text: "", repostOf: { ...original, media: [media] } });
+  const texts = cardTexts(buildCard(shared, 1, [2]));
+  expect(texts).toEqual([
+    "### Hi",
+    "[Video #1 in full resolution](https://fb.test/reel/1/)",
+    "-# **@Sample** shared **Ann\\_B** · <t:5:R> · *[View on Facebook](https://fb.test/2)*",
+  ]);
+  const uploaded = buildCards(shared, { files: ["video-1.mp4"] })[0];
+  expect(cardGalleries(uploaded)).toEqual([["attachment://video-1.mp4"]]);
 });
 
 test("failed media: retries, smaller sizes and links", () => {
@@ -104,11 +138,19 @@ test("failed media: retries, smaller sizes and links", () => {
   expect(parts([0, 2, 0, 0, 0]).links).toEqual(["[Photo #1](https://x.test/1.jpg)"]);
 });
 
-test("links to failed media count towards the text limit", () => {
+test("links to failed media never move the cut, and stay within the limit", () => {
   const media = Array.from({ length: 4 }, (_, i) => item("video", `https://x.test/${"a".repeat(150)}${i}.mp4`));
-  const texts = cardTexts(buildCard(post({ text: "x".repeat(9_000), media }), 1, [2, 2, 2, 2]));
-  expect(texts).toHaveLength(3);
-  expect(texts.join("").length).toBeLessThanOrEqual(4_000);
+  const long = post({ text: "word ".repeat(1_800), media });
+  const before = buildCards(long);
+  const after = buildCards(long, { attempts: [2, 2, 2, 2] });
+  expect(cardTexts(after[0])).toHaveLength(3);
+  expect(cardTexts(after[0])[0]).toBe(cardTexts(before[0])[0]!);
+  expect(after.slice(1)).toEqual(before.slice(1));
+  expect(cardTexts(after[0]).join("").length).toBeLessThanOrEqual(4_000);
+  // So many that they don't fit either
+  const many = Array.from({ length: 60 }, (_, i) => photo(i));
+  const [first] = buildCards({ ...long, media: many }, { attempts: many.map(() => 2) });
+  expect(cardTexts(first).join("").length).toBeLessThanOrEqual(4_000);
 });
 
 test("every saved post makes a card", () => {

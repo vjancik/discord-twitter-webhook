@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { parsePost, type RawPost } from "../src/x/post.ts";
+import { parsePost, type RawTweet } from "../src/x/post.ts";
 import { editable, sample, SAMPLE_ID, sampleNews, rawPost } from "./helpers.ts";
 
-const withMedia = (raw: RawPost, link: string) => {
+const withMedia = (raw: RawTweet, link: string) => {
   editable(raw).legacy.extended_entities = {
     media: [{ id_str: "9", type: "photo", url: link, media_url_https: "https://pbs.twimg.com/a.jpg" }],
   };

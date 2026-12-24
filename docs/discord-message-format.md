@@ -9,7 +9,7 @@ A Components V2 card, sent under the bot's own name and avatar:
 1. **Text**: the first paragraph as a `###` heading, later paragraphs as normal text. Left out if the post is only media
 2. **Media gallery** with photos and playable video. A post with no media of its own shows the image of its link preview instead, if there is one. Otherwise the gallery is left out
 3. **Links** to media that [didn't load](#when-media-doesnt-load). Usually absent
-4. **Footer** in small text: `@Handle` in bold, relative time, then an italic link to the post
+4. **Footer** in small text: `@Handle` in bold, relative time, then an italic link to the post. If the post goes on in another card, `· *continues in next card*` follows
 
 The side colour is set per account with `accent_color`.
 
@@ -72,7 +72,29 @@ In this order:
 4. Put `### ` before the text, once. A heading ends at the first line break, so only the first paragraph is highlighted.
 5. **If no text is left**, leave the text out. Discord rejects empty text components.
 
+Steps 1 and 2 are only for X. On Facebook, the address of an attached link preview is added to the end of the text instead, unless the text already has it.
+
 The code is in [post.ts](../src/x/post.ts) (steps 1 and 2) and [card.ts](../src/discord/card.ts).
+
+## Long posts
+
+A post that doesn't fit is split into several cards, each with its own footer:
+
+- Media and links to it are on the first card, a quoted post is on the last.
+- Cuts are made between paragraphs if that leaves a card at least half full, or else between lines, sentences or words. An ellipsis marks both sides of a cut.
+- The first card keeps space for the links to media that may be added later. The cut therefore never moves, and the first card can be edited without touching the others.
+
+The code is in [split.ts](../src/discord/split.ts).
+
+## Uploaded media
+
+With `attachment_mode: upload`, the default for Facebook, files are sent along with the message and shown as `attachment://video-1.mp4`. These cards are never edited. Notes from testing on 2026-12-24:
+
+- Discord's documentation says that `files[n]` fails for Components V2 messages from webhooks. It works.
+- The documented limit is 20 MiB per file, more on boosted servers. Files that are too large get status 413 or error code 40005.
+- Bun's own `FormData` loads all files into memory, twice. The form is therefore written by hand and streamed from disk.
+
+If the files are too large, videos over 20 MiB are replaced by their smaller version, with a link to the full resolution. If uploading fails altogether, the card is sent with links, as below.
 
 ## When media doesn't load
 
@@ -81,11 +103,12 @@ Discord fetches media itself, after accepting the message. That can fail for a w
 1. **Same file, three more times**, after 1, 3 and 5 seconds. Each try uses a new address, so that Discord fetches the file again:
    - Videos: `r=1`, `r=2` and `r=3` added to the address. X ignores this
    - Link preview images: `name=large`, `medium` and `2048x2048_2_exp` instead of `orig`
+   - Facebook: `r=1`, `r=2` and `r=3` for photos and videos
    - Photos: `…/media/ID?format=jpg&name=large`, then `medium` and `orig`. X's photo server answers 404 to unknown parameters such as `r`
-2. **Smaller sizes** (videos only), from the largest down, one try each.
+2. **Smaller sizes** (videos, and Facebook photos), from the largest down, one try each.
 3. **A link instead.** The item is removed from the gallery.
 
-Links go on their own line between the gallery and the footer, separated by `, `, and always point to the best quality:
+Links go on their own line between the gallery and the footer, separated by `, `, and always point to the best quality. For Facebook they lead to the page of the photo or video, because its media addresses stop working after a few days:
 
 | Result | Link |
 |---|---|
@@ -99,11 +122,12 @@ Every message has one check, which waits until no item is loading and then chang
 ## Quotes and reposts
 
 - **Quote posts** show the quoted account and text below the comment, as a Discord quote: `> **@Handle**`, then the text. It is cut at 1,000 characters. The quoted post's media isn't shown.
-- **Reposts** (off by default) start the footer with `**@Sample** reposted **@Sample_Account**`, and show the original's text, media and link. The time is that of the repost.
+- **Reposts** start the footer with `**@Sample** reposted **@Sample_Account**`, and show the original's text, media and link. The time is that of the repost.
+- **Facebook:** a share without a comment counts as a repost, with "shared" instead of "reposted". A share with a comment counts as a quote. The other account is shown by name, because many profiles have no readable handle.
 
 ## Limits
 
-- 4,000 characters of text per message, across all text components. Longer posts are cut with "…".
+- 4,000 characters of text per message, across all text components. An emoji counts as one. Longer posts are [split](#long-posts).
 - 10 items per gallery. 11 was rejected in testing; a second gallery in the same card works.
 - 40 components per message.
 - Gallery size can't be set. Discord decides it from the number and shape of the items.

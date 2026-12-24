@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { SkipReason } from "../src/select.ts";
 import { MAX_ATTEMPTS, Store } from "../src/store.ts";
-import { parsePost } from "../src/x/post.ts";
+import { parsePost, type RawTweet } from "../src/x/post.ts";
 import { rawPost } from "./helpers.ts";
 
 const row = (id: string, at: number, skip?: SkipReason) => {
@@ -45,7 +45,7 @@ test("only posts skipped for their age are looked at again", () => {
     row("3", 300, "keyword"),
     row("4", 400, "before_window"),
   ]);
-  expect(store.reviewOld("a", 100, (raw) => (raw.rest_id === "4" ? "quote" : undefined))).toBe(1);
+  expect(store.reviewOld("a", 100, (raw) => ((raw as RawTweet).rest_id === "4" ? "quote" : undefined))).toBe(1);
   expect(ids(store.pending(["a"]))).toEqual(["2"]);
 });
 

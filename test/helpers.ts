@@ -2,10 +2,12 @@ import { BaseType, CursoredData, type Tweet } from "rettiwt-api";
 import type { Target } from "../src/config.ts";
 import type { Card } from "../src/discord/card.ts";
 import { createLogger } from "../src/logger.ts";
-import { parsePost, type Post, type RawPost } from "../src/x/post.ts";
+import type { RawStory } from "../src/facebook/post.ts";
+import type { Post } from "../src/post.ts";
+import { parsePost, type RawTweet } from "../src/x/post.ts";
 
 /** Pages in the exact format X returns, with made-up names, text, IDs and links. */
-async function rawPage(name: string): Promise<RawPost[]> {
+async function rawPage(name: string): Promise<RawTweet[]> {
   const body = await Bun.file(new URL(`fixtures/${name}-timeline.raw.json`, import.meta.url)).json();
   return new CursoredData<Tweet>(body, BaseType.TWEET).list.map((tweet) => tweet.raw);
 }
@@ -15,12 +17,15 @@ export const sampleNews = await rawPage("sample-news");
 export const SAMPLE_ID = "1000000000000000001";
 
 export const target = (overrides: Partial<Target> = {}): Target => ({
+  source: "twitter",
   handle: "Sample",
+  webhook_url: "https://discord.com/api/webhooks/1/default",
+  attachment_mode: "link",
   poll_interval: 300_000,
-  include_replies: false,
-  include_thread_replies: false,
+  include_replies: true,
+  include_thread_replies: true,
   include_quotes: true,
-  include_reposts: false,
+  include_reposts: true,
   keywords: { include: [], exclude: [] },
   ...overrides,
 });
@@ -46,7 +51,7 @@ type EditableRawPost = {
   quoted_status_result?: unknown;
 };
 /** The same object, under a type that can be changed. */
-export const editable = (raw: RawPost) => raw as unknown as EditableRawPost;
+export const editable = (raw: RawTweet) => raw as unknown as EditableRawPost;
 
 /** A plain post in X's own format, made from a real one. */
 export function rawPost({
@@ -57,7 +62,7 @@ export function rawPost({
   replyTo,
   authorId,
   pinned,
-}: RawOptions): RawPost {
+}: RawOptions): RawTweet {
   const post = structuredClone(sample.find((r) => !r.legacy.extended_entities && !r.legacy.retweeted_status_result)!);
   const raw = editable(post);
   raw.rest_id = id;
@@ -112,4 +117,30 @@ export function testClock(start = 1_800_000_000_000) {
     },
   };
   return clock;
+}
+
+/** Posts in the format that is saved, taken from real ones, with made-up names, text, IDs and links. */
+export const stories: Record<
+  "photo" | "video" | "albumVideos" | "albumMixed" | "textOnly" | "sharedLink" | "sharedPhoto",
+  RawStory
+> = await Bun.file(new URL("fixtures/facebook-stories.json", import.meta.url)).json();
+
+export const FACEBOOK_ID = stories.photo.story.actors![0]!.id;
+
+/** A page of posts the way Facebook sends it: several JSON documents, with later posts on their own lines. */
+export function facebookPage(posts: RawStory[], next?: string): string {
+  const [first, ...others] = posts.map(({ story, ...rest }) => ({
+    node: {
+      __typename: "Story",
+      ...rest,
+      comet_sections: { content: { story: { ...story, encrypted_tracking: "x" } } },
+    },
+  }));
+  return [
+    { data: { node: { timeline_list_feed_units: { edges: first ? [first] : [] } } } },
+    ...others.map((edge, i) => ({ path: ["node", "timeline_list_feed_units", "edges", i + 1], data: edge })),
+    { path: ["node", "timeline_list_feed_units"], data: { page_info: { has_next_page: !!next, end_cursor: next } } },
+  ]
+    .map((line) => JSON.stringify(line))
+    .join("\n");
 }

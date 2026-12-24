@@ -1,5 +1,5 @@
 import type { Keyword, Target } from "./config.ts";
-import type { Post } from "./x/post.ts";
+import type { Post } from "./post.ts";
 
 export type SkipReason = "before_window" | "repost" | "reply" | "thread_reply" | "quote" | "keyword";
 

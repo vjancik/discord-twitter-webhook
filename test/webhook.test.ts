@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { DiscordWebhook, MessageRejectedError, WebhookUnavailableError } from "../src/discord/webhook.ts";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  DiscordWebhook,
+  FileTooLargeError,
+  MessageRejectedError,
+  WebhookUnavailableError,
+} from "../src/discord/webhook.ts";
 import { testClock, testLogger } from "./helpers.ts";
 
 const URL_ = "https://discord.com/api/webhooks/123/secret-token";
@@ -119,4 +126,60 @@ test("shutting down stops the wait", async () => {
   const { webhook, requests } = setup(() => ok(), AbortSignal.abort());
   await expect(webhook.send({})).rejects.toThrow();
   expect(requests).toHaveLength(0);
+});
+
+test("uploads: files are streamed from disk, as a form that parses", async () => {
+  const path = join(tmpdir(), `bot-test-${crypto.randomUUID()}`);
+  await Bun.write(path, "\u0000binary\r\n--data");
+  const forms: Awaited<ReturnType<Response["formData"]>>[] = [];
+  const lengths: [string | null, number][] = [];
+  const webhook = new DiscordWebhook(URL_, {
+    log: testLogger().log,
+    sleep: testClock().sleep,
+    fetch: async (_, init) => {
+      const body = await new Response(init.body).bytes();
+      const headers = new Headers(init.headers);
+      lengths.push([headers.get("Content-Length"), body.length]);
+      forms.push(await new Response(body, { headers: { "Content-Type": headers.get("Content-Type")! } }).formData());
+      // The second attempt must send everything again
+      return forms.length === 1 ? new Response("", { status: 503 }) : ok();
+    },
+  });
+  const files = [1, 2].map((n) => ({ name: `photo-${n}.jpg`, path, type: "image/jpeg" }));
+  expect(await webhook.send({ flags: 1 }, { files })).toBe("77");
+  await Bun.file(path).delete();
+  expect(forms).toHaveLength(2);
+  for (const form of forms) {
+    expect(JSON.parse(form.get("payload_json") as string)).toEqual({
+      flags: 1,
+      attachments: [
+        { id: 0, filename: "photo-1.jpg" },
+        { id: 1, filename: "photo-2.jpg" },
+      ],
+    });
+    const file = form.get("files[1]") as File;
+    expect([file.name, file.type, await file.text()]).toEqual(["photo-2.jpg", "image/jpeg", "\u0000binary\r\n--data"]);
+  }
+  for (const [announced, actual] of lengths) expect(announced).toBe(String(actual));
+});
+
+test("uploads: too large is told apart from other rejections", async () => {
+  for (const response of [
+    () => new Response("<html>", { status: 413 }),
+    () => Response.json({ code: 40_005, message: "Request entity too large" }, { status: 400 }),
+  ]) {
+    await expect(setup(response).webhook.send({})).rejects.toBeInstanceOf(FileTooLargeError);
+  }
+});
+
+test("a message that must be finished ignores the shutdown", async () => {
+  const { webhook } = setup(() => ok(), AbortSignal.abort());
+  expect(await webhook.send({}, { finish: true })).toBe("77");
+});
+
+test("link to a message: the channel is looked up once", async () => {
+  const { webhook, requests } = setup(() => Response.json({ guild_id: "1", channel_id: "2" }));
+  expect(await webhook.messageUrl("3")).toBe("https://discord.com/channels/1/2/3");
+  expect(await webhook.messageUrl("4")).toBe("https://discord.com/channels/1/2/4");
+  expect(requests).toEqual([{ method: "GET", url: URL_, body: undefined }]);
 });

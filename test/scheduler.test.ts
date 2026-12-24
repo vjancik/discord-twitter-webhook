@@ -72,7 +72,7 @@ test("sanity check: free when polling works, warns when it doesn't, reports reco
   expect(requests).toBe(0);
 
   clock.time += 4_000_000;
-  expect(await check.run()).toEqual(["Sample"]);
+  expect(await check.run()).toEqual(["sample"]);
   expect(requests).toBe(1);
 
   result = { ok: true, queued: 0 };

@@ -1,20 +1,13 @@
 import { Rettiwt } from "rettiwt-api";
 import type { Logger } from "../logger.ts";
+import type { Post, PostSource, RawPost, TimelinePage } from "../post.ts";
 import { backoff, formatDuration, sleep as realSleep, type Sleep } from "../util.ts";
-import type { RawPost } from "./post.ts";
-
-export type TimelinePage = { posts: RawPost[]; next?: string };
-
-/** Where posts come from. The rest of the app depends on this, not on Rettiwt. */
-export interface PostSource {
-  resolveUserId(handle: string): Promise<string>;
-  fetchPage(userId: string, cursor?: string): Promise<TimelinePage>;
-}
+import { parsePost, type RawTweet } from "./post.ts";
 
 /** The parts of Rettiwt in use, so tests can replace it. */
 type RettiwtUser = {
   details(handle: string): Promise<{ id: string } | undefined>;
-  timeline(id: string, count?: number, cursor?: string): Promise<{ list: { raw: RawPost }[]; next: string }>;
+  timeline(id: string, count?: number, cursor?: string): Promise<{ list: { raw: RawTweet }[]; next: string }>;
 };
 
 type Options = {
@@ -38,6 +31,9 @@ export class XRateLimitError extends Error {
 type HttpError = { status?: number; response?: { status?: number; headers?: Record<string, unknown> } };
 
 export class RettiwtSource implements PostSource {
+  /** About 200 posts */
+  readonly maxPages = 10;
+  readonly lateBy = 3_600;
   #user: RettiwtUser;
   #log: Logger;
   #signal?: AbortSignal;
@@ -77,6 +73,10 @@ export class RettiwtSource implements PostSource {
       throw new Error("X returned its list of old highlights instead of the latest posts");
     }
     return { posts: page.list.map((tweet) => tweet.raw), next: page.next || undefined };
+  }
+
+  parse(raw: RawPost): Post {
+    return parsePost(raw as RawTweet);
   }
 
   /** Spaces requests out, retries temporary failures, and stops all requests while X is rate limiting. */

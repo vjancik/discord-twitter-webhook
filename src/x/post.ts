@@ -1,42 +1,8 @@
 import { Tweet, type IRawTweet } from "rettiwt-api";
+import type { Media, Post } from "../post.ts";
 
-export type Media = {
-  kind: "photo" | "video";
-  /** The best quality */
-  url: string;
-  /** The same file under other addresses, for when Discord fails to load it */
-  retries: string[];
-  /** Lower qualities, best first */
-  smaller: string[];
-};
-
-/** Every address to try, in order. */
-export const mediaAddresses = ({ url, retries, smaller }: Media) => [url, ...retries, ...smaller];
-
-/** An X post, reduced to what the bot needs. Always built from the raw data that X returned. */
-export type Post = {
-  id: string;
-  url: string;
-  handle: string;
-  authorId: string;
-  conversationId: string;
-  /** Unix seconds */
-  createdAt: number;
-  /** Decoded text without the link that X appends for attached media */
-  text: string;
-  /** Attached media, or else the image of the link preview */
-  media: Media[];
-  /** "thread" is a reply to the account's own post, "other" is a reply to someone else */
-  reply?: "thread" | "other";
-  isQuote: boolean;
-  isPinned: boolean;
-  /** Missing on a quote post when X no longer has the quoted post */
-  quoted?: Post;
-  /** The original post, if this is a repost */
-  repostOf?: Post;
-};
-
-export type RawPost = IRawTweet;
+/** A post as X returned it. */
+export type RawTweet = IRawTweet;
 
 /** Fields X sends that Rettiwt's types leave out. */
 type ExtraLegacy = {
@@ -95,6 +61,7 @@ function fromTweet(tweet: Tweet): Post {
     .map(({ url }, i) => toMedia(url, legacy.extended_entities?.media?.[i]?.video_info?.variants))
     .filter(({ url }) => url);
   return {
+    source: "twitter",
     id: tweet.id,
     url: tweet.url,
     handle: tweet.tweetBy.userName,
@@ -112,4 +79,4 @@ function fromTweet(tweet: Tweet): Post {
   };
 }
 
-export const parsePost = (raw: RawPost): Post => fromTweet(new Tweet(raw));
+export const parsePost = (raw: RawTweet): Post => fromTweet(new Tweet(raw));

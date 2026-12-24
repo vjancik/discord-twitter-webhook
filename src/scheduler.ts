@@ -1,4 +1,4 @@
-import type { Target } from "./config.ts";
+import { logName, type Target } from "./config.ts";
 import type { Logger } from "./logger.ts";
 import type { Poller } from "./poller.ts";
 import type { Publisher } from "./publisher.ts";
@@ -17,7 +17,7 @@ export async function runCycle(
     if (deps.signal?.aborted) return;
     const result = await deps.poller.poll(target);
     if (deps.signal?.aborted) return;
-    if ("error" in result) deps.log.warn({ handle: target.handle, err: result.error }, "Polling failed");
+    if ("error" in result) deps.log.warn({ ...logName(target), err: result.error }, "Polling failed");
   }
   await deps.publisher.publish(targets);
 }

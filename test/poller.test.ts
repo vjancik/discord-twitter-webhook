@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
+import { parseStory, type RawStory } from "../src/facebook/post.ts";
 import { Poller } from "../src/poller.ts";
+import type { PostSource, RawPost, TimelinePage } from "../src/post.ts";
 import { Store } from "../src/store.ts";
-import type { PostSource, TimelinePage } from "../src/x/client.ts";
-import { parsePost, type RawPost } from "../src/x/post.ts";
-import { SAMPLE_ID, rawPost, target, testClock, testLogger } from "./helpers.ts";
+import { parsePost, type RawTweet } from "../src/x/post.ts";
+import { FACEBOOK_ID, SAMPLE_ID, stories, rawPost, target, testClock, testLogger } from "./helpers.ts";
 
 const MINUTE = 60;
 const start = testClock().time / 1000;
@@ -12,12 +13,17 @@ const ago = (minutes: number, extra: Partial<Parameters<typeof rawPost>[0]> = {}
   rawPost({ id: String(1_000_000 - minutes), at: start - minutes * MINUTE, ...extra });
 
 class FakeX implements PostSource {
-  timeline: RawPost[] = [];
-  pinned: RawPost[] = [];
+  timeline: RawTweet[] = [];
+  pinned: RawTweet[] = [];
+  maxPages = 10;
+  lateBy = 3_600;
   pageSize = 5;
   requests = 0;
   lookups = 0;
   failOnPage?: number;
+  parse(raw: RawPost) {
+    return parsePost(raw as RawTweet);
+  }
   async resolveUserId() {
     this.lookups++;
     return SAMPLE_ID;
@@ -34,12 +40,18 @@ class FakeX implements PostSource {
   }
 }
 
-function setup(options: { catchup?: number; store?: Store; x?: FakeX } = {}) {
+function setup(options: { catchup?: number; store?: Store; x?: FakeX; facebook?: PostSource } = {}) {
   const clock = testClock();
   const x = options.x ?? new FakeX();
   const store = options.store ?? new Store(":memory:", clock.now);
   const { log, lines } = testLogger();
-  const poller = new Poller({ source: x, store, log, now: clock.now, catchup: options.catchup });
+  const poller = new Poller({
+    sources: { twitter: x, facebook: options.facebook ?? x },
+    store,
+    log,
+    now: clock.now,
+    catchup: options.catchup,
+  });
   const pending = () => store.pending(["Sample"]).map((p) => 1_000_000 - Number(p.id));
   return { x, store, poller, pending, clock, lines };
 }
@@ -144,6 +156,21 @@ test("a post that X shows late is still sent", async () => {
   expect(pending()).toEqual([-3, -9]);
 });
 
+test("how late a post may show up depends on the source", async () => {
+  for (const [lateBy, expected] of [
+    [3_600, []],
+    [86_400, [300]],
+  ] as const) {
+    const { x, poller, pending } = setup({ catchup: 600 * MINUTE * 1000 });
+    x.lateBy = lateBy;
+    x.timeline = [ago(10)];
+    await poller.poll(target());
+    x.timeline = [ago(10), ago(300)];
+    await poller.poll(target());
+    expect(pending().filter((minute) => minute !== 10)).toEqual([...expected]);
+  }
+});
+
 test("posts by others are ignored, filtered ones are saved as skipped", async () => {
   const { x, store, poller, pending } = setup();
   x.timeline = [ago(1, { text: "BREAKING" }), ago(2), ago(3, { authorId: "42", text: "BREAKING" })];
@@ -191,9 +218,29 @@ test("a failed first run loses nothing, and failures are retried less and less o
     clock.time += 300_000;
   }
   expect(polled).toEqual([0, 1, 3, 7, 15]);
-  expect(poller.lastSuccess("Sample")).toBeUndefined();
+  expect(poller.lastSuccess(target())).toBeUndefined();
   x.failOnPage = undefined;
   await poller.poll(target(), true);
   expect(pending()).toEqual([5, 4, 3]);
-  expect(poller.lastSuccess("Sample")).toBe(clock.time);
+  expect(poller.lastSuccess(target())).toBe(clock.time);
+});
+
+test("sources: same handle, separate accounts, and a slow one doesn't hold up the other", async () => {
+  const slow = Promise.withResolvers<void>();
+  const facebook: PostSource = {
+    maxPages: 30,
+    lateBy: 86_400,
+    resolveUserId: async () => FACEBOOK_ID,
+    fetchPage: async () => (await slow.promise, { posts: [{ ...stories.photo, creation_time: start - 1 }] }),
+    parse: (raw) => parseStory(raw as RawStory),
+  };
+  const { x, poller, store } = setup({ facebook });
+  x.timeline = minutes(1, 3);
+  const waiting = poller.poll(target({ source: "facebook" }));
+  expect(await poller.poll(target())).toEqual({ ok: true, queued: 3 });
+  slow.resolve();
+  expect(await waiting).toEqual({ ok: true, queued: 1 });
+  expect(store.pending(["facebook:sample"]).map((p) => p.id)).toEqual([`facebook:${stories.photo.post_id}`]);
+  expect(store.pending(["sample"])).toHaveLength(3);
+  expect(poller.lastSuccess(target({ source: "facebook" }))).toBeDefined();
 });

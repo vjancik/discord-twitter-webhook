@@ -1,13 +1,12 @@
-import type { Target } from "./config.ts";
+import { logName, targetKey, type Target } from "./config.ts";
 import type { Logger } from "./logger.ts";
+import type { Post, PostSource, RawPost, Source, Sources } from "./post.ts";
 import { skipReason } from "./select.ts";
 import type { NewPost, Store } from "./store.ts";
 import { formatDuration, Mutex } from "./util.ts";
-import type { PostSource } from "./x/client.ts";
-import { parsePost, type Post, type RawPost } from "./x/post.ts";
 
 type Options = {
-  source: PostSource;
+  sources: Sources;
   store: Store;
   log: Logger;
   /** On start, look back this far instead of to the last saved post */
@@ -19,26 +18,24 @@ export type PollResult = { ok: true; queued: number } | { ok: false; error: unkn
 
 type Health = { lastSuccess?: number; failures: number; retryAt: number; brokenWalks: number; floor: number };
 
-const MAX_PAGES = 10;
-/** X sometimes shows a post late, after newer ones. Within this many seconds it still counts as new. */
-const LATE_POSTS = 3_600;
 const MAX_FAILURE_PAUSE = 3_600_000;
 /** How often to start over when a later page fails, before settling for the pages that did load. */
 const MAX_BROKEN_WALKS = 3;
 
 /** Fetches new posts and saves them, along with the decision to send or skip each one. */
 export class Poller {
-  #source: PostSource;
+  #sources: Sources;
   #store: Store;
   #log: Logger;
   #catchup?: number;
   #now: () => number;
   #startedAt: number;
   #health = new Map<string, Health>();
-  #oneAtATime = new Mutex();
+  /** One poll at a time for each source, so that a slow one doesn't hold up the others */
+  #queues: Record<Source, Mutex> = { twitter: new Mutex(), facebook: new Mutex() };
 
   constructor(options: Options) {
-    this.#source = options.source;
+    this.#sources = options.sources;
     this.#store = options.store;
     this.#log = options.log;
     this.#catchup = options.catchup;
@@ -46,14 +43,14 @@ export class Poller {
     this.#startedAt = this.#now();
   }
 
-  lastSuccess(handle: string): number | undefined {
-    return this.#health.get(handle)?.lastSuccess;
+  lastSuccess(target: Target): number | undefined {
+    return this.#health.get(targetKey(target))?.lastSuccess;
   }
 
   /** Never throws. After repeated failures a target is polled less often, unless `force` is set. */
   poll(target: Target, force = false): Promise<PollResult> {
-    return this.#oneAtATime.run(async () => {
-      const health = this.#healthOf(target.handle);
+    return this.#queues[target.source].run(async () => {
+      const health = this.#healthOf(targetKey(target));
       if (!force && this.#now() < health.retryAt) return { ok: false, waiting: true };
       try {
         const queued = await this.#poll(target, health);
@@ -69,23 +66,24 @@ export class Poller {
     });
   }
 
-  #healthOf(handle: string): Health {
-    let health = this.#health.get(handle);
-    if (!health) this.#health.set(handle, (health = { failures: 0, retryAt: 0, brokenWalks: 0, floor: 0 }));
+  #healthOf(key: string): Health {
+    let health = this.#health.get(key);
+    if (!health) this.#health.set(key, (health = { failures: 0, retryAt: 0, brokenWalks: 0, floor: 0 }));
     return health;
   }
 
   async #poll(target: Target, health: Health): Promise<number> {
-    const { handle } = target;
-    const log = this.#log.child({ handle });
+    const key = targetKey(target);
+    const source = this.#sources[target.source];
+    const log = this.#log.child(logName(target));
 
-    let userId = this.#store.userId(handle);
+    let userId = this.#store.userId(key);
     if (!userId) {
-      userId = await this.#source.resolveUserId(handle);
-      this.#store.saveUserId(handle, userId);
+      userId = await source.resolveUserId(target.handle);
+      this.#store.saveUserId(key, userId);
     }
 
-    const newest = this.#store.newest(handle);
+    const newest = this.#store.newest(key);
     const catchingUp = health.lastSuccess === undefined && this.#catchup !== undefined;
     const lookBack = (ms: number) => Math.floor((this.#startedAt - ms) / 1000);
 
@@ -94,13 +92,13 @@ export class Poller {
     let readTo: number;
     if (catchingUp) cutoff = readTo = lookBack(this.#catchup!);
     else if (newest === undefined) cutoff = readTo = lookBack(target.poll_interval);
-    else [cutoff, readTo] = [Math.max(newest - LATE_POSTS, health.floor), newest];
+    else [cutoff, readTo] = [Math.max(newest - source.lateBy, health.floor), newest];
     // Where this run started stays the limit for late posts too
     if (catchingUp || newest === undefined) health.floor = cutoff;
 
-    const found = await this.#read(userId, readTo, health, log);
+    const found = await this.#read(source, userId, readTo, health, log);
     const saved = this.#store.save(
-      handle,
+      key,
       found.map(({ raw, post }): NewPost => ({
         raw,
         post,
@@ -109,7 +107,7 @@ export class Poller {
     );
 
     let queued = saved.filter(({ skip }) => !skip).length;
-    if (catchingUp) queued += this.#store.reviewOld(handle, cutoff, (raw) => skipReason(parsePost(raw), target));
+    if (catchingUp) queued += this.#store.reviewOld(key, cutoff, (raw) => skipReason(source.parse(raw), target));
 
     const skipped: Record<string, number> = {};
     for (const { skip } of saved) if (skip) skipped[skip] = (skipped[skip] ?? 0) + 1;
@@ -118,14 +116,14 @@ export class Poller {
   }
 
   /** Reads pages, newest first, until one reaches back to `readTo`. Returns the account's own posts. */
-  async #read(userId: string, readTo: number, health: Health, log: Logger) {
+  async #read(source: PostSource, userId: string, readTo: number, health: Health, log: Logger) {
     const found = new Map<string, { raw: RawPost; post: Post }>();
     let cursor: string | undefined;
 
     for (let pages = 1; ; pages++) {
       let page;
       try {
-        page = await this.#source.fetchPage(userId, cursor);
+        page = await source.fetchPage(userId, cursor);
       } catch (error) {
         // Saving only the newest pages would hide the gap from the next poll, so read it all again then
         if (pages === 1 || ++health.brokenWalks < MAX_BROKEN_WALKS) throw error;
@@ -136,19 +134,20 @@ export class Poller {
       const posts: Post[] = [];
       for (const raw of page.posts) {
         try {
-          const post = parsePost(raw);
+          const post = source.parse(raw);
           posts.push(post);
           // A reply to someone else can come with the post it answers
           if (post.authorId === userId) found.set(post.id, { raw, post });
         } catch (err) {
-          log.warn({ err, id: raw?.rest_id }, "Could not read a post");
+          const { rest_id, post_id } = (raw ?? {}) as { rest_id?: string; post_id?: string };
+          log.warn({ err, id: rest_id ?? post_id }, "Could not read a post");
         }
       }
       if (page.posts.length > 0 && posts.length === 0) throw new Error("No post on the page could be read");
 
       cursor = page.next;
       if (!cursor || posts.length === 0 || reaches(posts, readTo)) break;
-      if (pages >= MAX_PAGES) {
+      if (pages >= source.maxPages) {
         const oldest = Math.min(
           ...[...found.values()].filter(({ post }) => !post.isPinned).map(({ post }) => post.createdAt),
         );

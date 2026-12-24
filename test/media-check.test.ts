@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { buildCard, type Card } from "../src/discord/card.ts";
+import { buildCards, type Card } from "../src/discord/card.ts";
 import { MediaCheck } from "../src/discord/media-check.ts";
 import type { MediaState } from "../src/discord/webhook.ts";
-import type { Media } from "../src/x/post.ts";
+import type { Media } from "../src/post.ts";
 import { cardGalleries, cardTexts, post, testClock, testLogger } from "./helpers.ts";
 
 const video = (name: string): Media => ({
@@ -17,7 +17,7 @@ async function run(media: Media[], load: (url: string, read: number) => MediaSta
   const clock = testClock();
   const { log, lines } = testLogger();
   const versions: string[][] = [];
-  const render = (attempts: number[]) => buildCard(post({ text: "", media }), 1, attempts);
+  const render = (attempts: number[]) => buildCards(post({ text: "", media }), { attempts })[0];
   let reads = 0;
   let current: Card;
   const urls = () => cardGalleries(current).flat();
